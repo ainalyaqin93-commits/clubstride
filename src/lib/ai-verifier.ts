@@ -6,6 +6,7 @@ export interface AiVerificationResult {
   autoVerified: boolean;
   detected_distance_km: number | null;
   detected_duration: string | null;
+  detected_date_is_relative?: boolean;
   reason: string;
   skipped?: boolean;
 }
@@ -120,8 +121,9 @@ export async function verifyActivityScreenshot(params: {
       'Inspect the attached running app/watch screenshot (Garmin, Strava, COROS, Polar, Suunto, Apple Watch, Zepp, Nike Run Club, etc.).',
       `The runner submitted: distance_km = ${submittedDistanceKm.toFixed(2)}, duration = "${submittedDurationHMS}" (HH:MM:SS), date = "${submittedDate}".`,
       'Extract the detected distance in kilometers (convert from miles if needed: 1 mi = 1.60934 km), detected moving/elapsed duration (as HH:MM:SS if visible), and determine whether the screenshot matches the submission.',
+      'Date check: inspect whether the screenshot displays a full explicit calendar date (e.g., "December 23, 2026" or "23 Dec 2026") OR a relative date label ("Today", "Yesterday", "Hari ini", "Semalam"). Set detected_date_is_relative to true ONLY if a relative date label is used instead of an explicit calendar date.',
       'Tolerance rules: distance must be within 0.1 km of submitted distance_km, and duration must be within 60 seconds (~1 minute) of submitted duration.',
-      'If the screenshot is blurry, cropped, missing distance or duration, appears manipulated, or does not match within tolerance, set matches to false and briefly explain why in reason.',
+      'If the screenshot is blurry, cropped, missing distance or duration, appears manipulated, uses a relative date label, or does not match within tolerance, set matches to false and briefly explain why in reason.',
       'Return strictly JSON matching the requested schema.',
     ].join('\n');
 
@@ -144,9 +146,16 @@ export async function verifyActivityScreenshot(params: {
             matches: { type: Type.BOOLEAN },
             detected_distance_km: { type: Type.NUMBER, nullable: true },
             detected_duration: { type: Type.STRING, nullable: true },
+            detected_date_is_relative: { type: Type.BOOLEAN },
             reason: { type: Type.STRING },
           },
-          required: ['matches', 'detected_distance_km', 'detected_duration', 'reason'],
+          required: [
+            'matches',
+            'detected_distance_km',
+            'detected_duration',
+            'detected_date_is_relative',
+            'reason',
+          ],
         },
         temperature: 0.1,
       },
@@ -159,6 +168,7 @@ export async function verifyActivityScreenshot(params: {
         autoVerified: false,
         detected_distance_km: null,
         detected_duration: null,
+        detected_date_is_relative: false,
         reason: 'AI returned an empty response — kept pending for manual review.',
       };
     }
@@ -167,6 +177,7 @@ export async function verifyActivityScreenshot(params: {
       matches?: boolean;
       detected_distance_km?: number | null;
       detected_duration?: string | null;
+      detected_date_is_relative?: boolean;
       reason?: string;
     };
 
@@ -177,12 +188,25 @@ export async function verifyActivityScreenshot(params: {
         : null;
     const detectedDurStr = parsed.detected_duration?.trim() || null;
     const detectedDurSeconds = parseFlexibleDurationSeconds(detectedDurStr);
+    const detectedDateIsRelative = Boolean(parsed.detected_date_is_relative);
 
     const distOk =
       detectedDist !== null && Math.abs(detectedDist - submittedDistanceKm) <= 0.1;
     const durOk =
       detectedDurSeconds !== null &&
       Math.abs(detectedDurSeconds - submittedMovingSeconds) <= 60;
+
+    if (detectedDateIsRelative) {
+      return {
+        matches: false,
+        autoVerified: false,
+        detected_distance_km: detectedDist,
+        detected_duration: detectedDurStr,
+        detected_date_is_relative: true,
+        reason:
+          "Screenshot uses a relative date ('Today' / 'Yesterday'). Please confirm the actual run date or upload a screenshot showing the full calendar date.",
+      };
+    }
 
     const autoVerified = Boolean(parsed.matches) && distOk && durOk;
 
@@ -207,6 +231,7 @@ export async function verifyActivityScreenshot(params: {
       autoVerified,
       detected_distance_km: detectedDist,
       detected_duration: detectedDurStr,
+      detected_date_is_relative: false,
       reason: finalReason,
     };
   } catch (err) {

@@ -458,7 +458,11 @@ export function LogActivityClient({
                 </div>
               )}
 
-              <p className="mt-1.5 text-[11px] text-ink-muted">
+              <p className="mt-1.5 text-xs text-ink-secondary">
+                Tip: Make sure your screenshot shows the full date (not &apos;Today&apos; / &apos;Yesterday&apos;), name, distance, time, and pace — or upload a .fit/.gpx file for instant verification.
+              </p>
+
+              <p className="mt-1 text-[11px] text-ink-muted">
                 Note: If an in-app preview pane blocks the device file picker, use the Proof Activity Link field above instead.
               </p>
             </div>

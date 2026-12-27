@@ -18,6 +18,7 @@ import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { extractProofUrls } from '@/lib/ai-verifier';
 import {
   formatDateShort,
+  formatDateTimeShort,
   formatDistance,
   formatPace,
   formatSecondsToHMS,
@@ -205,9 +206,15 @@ export default async function AdminVerifyPage({ searchParams }: VerifyPageProps)
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-1.5 text-xs font-medium text-ink-secondary">
-                      <Calendar className="h-3.5 w-3.5 text-ink-muted" />
-                      {formatDateShort(entry.activity_date)}
+                    <div className="flex flex-col items-start gap-1 text-xs font-medium text-ink-secondary sm:items-end">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Calendar className="h-3.5 w-3.5 text-ink-muted" />
+                        <span>Run date: {formatDateShort(entry.activity_date)}</span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-normal text-ink-muted">
+                        <Clock className="h-3 w-3" />
+                        <span>Uploaded: {formatDateTimeShort(entry.created_at)}</span>
+                      </span>
                     </div>
                   </div>
 

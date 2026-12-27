@@ -112,6 +112,19 @@ export function formatDateShort(dateStr: string | null | undefined): string {
   });
 }
 
+export function formatDateTimeShort(dateStr: string | null | undefined): string {
+  if (!dateStr) return '—';
+  const date = new Date(dateStr);
+  if (Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
 export function slugify(text: string): string {
   return text
     .toLowerCase()
