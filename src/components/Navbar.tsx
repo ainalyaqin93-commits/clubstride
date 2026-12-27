@@ -7,6 +7,7 @@ import {
   Trophy,
   Users,
   PlusCircle,
+  User,
   Settings,
   ShieldCheck,
   LogOut,
@@ -14,6 +15,7 @@ import {
   Menu,
   X,
 } from 'lucide-react';
+import { DEFAULT_AVATARS } from '@/lib/avatars';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Home', icon: Home },
@@ -21,17 +23,31 @@ const NAV_ITEMS = [
   { href: '/clubs', label: 'Clubs', icon: Users },
   { href: '/log', label: 'Log Activity', icon: PlusCircle },
   { href: '/admin/verify', label: 'Verify Runs', icon: ShieldCheck },
+  { href: '/profile', label: 'Profile', icon: User },
   { href: '/settings', label: 'Settings', icon: Settings },
 ];
 
 interface NavbarProps {
   isConfigured: boolean;
   initialUserEmail?: string | null;
+  initialAthlete?: {
+    fullName: string;
+    avatarUrl: string | null;
+    subtitle: string | null;
+  } | null;
 }
 
-export function Navbar({ initialUserEmail = null }: NavbarProps) {
+export function Navbar({
+  initialUserEmail = null,
+  initialAthlete = null,
+}: NavbarProps) {
   const pathname = usePathname();
   const isSignedIn = Boolean(initialUserEmail);
+  const avatarSrc = initialAthlete?.avatarUrl || DEFAULT_AVATARS[0].src;
+
+  const visibleNavItems = NAV_ITEMS.filter((item) =>
+    item.href === '/profile' ? isSignedIn : true
+  );
 
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
@@ -52,7 +68,7 @@ export function Navbar({ initialUserEmail = null }: NavbarProps) {
 
         {/* Desktop nav */}
         <nav className="hidden md:flex items-center gap-1" aria-label="Main navigation">
-          {NAV_ITEMS.map((item) => {
+          {visibleNavItems.map((item) => {
             const isActive =
               item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
             const Icon = item.icon;
@@ -115,9 +131,9 @@ export function Navbar({ initialUserEmail = null }: NavbarProps) {
             <X className="hidden h-5 w-5 group-open:block" />
           </summary>
 
-          <div className="absolute right-0 top-12 w-64 rounded-2xl border border-border bg-surface p-3 shadow-xl">
+          <div className="absolute right-0 top-12 w-72 rounded-2xl border border-border bg-surface p-3 shadow-xl">
             <nav className="flex flex-col gap-1" aria-label="Mobile navigation">
-              {NAV_ITEMS.map((item) => {
+              {visibleNavItems.map((item) => {
                 const isActive =
                   item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
                 const Icon = item.icon;
@@ -140,10 +156,27 @@ export function Navbar({ initialUserEmail = null }: NavbarProps) {
 
             <div className="mt-3 border-t border-border pt-3">
               {isSignedIn ? (
-                <div className="space-y-2">
-                  <p className="truncate px-2 text-xs text-ink-muted" title={initialUserEmail ?? ''}>
-                    {initialUserEmail}
-                  </p>
+                <div className="space-y-2.5">
+                  <a
+                    href="/profile"
+                    className="flex items-center gap-3 rounded-xl border border-border bg-canvas px-3 py-2.5 transition-colors hover:border-accent/40 touch-manipulation"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={avatarSrc}
+                      alt={initialAthlete?.fullName ?? 'Athlete avatar'}
+                      className="h-10 w-10 shrink-0 rounded-full border border-border-strong object-cover bg-surface-muted"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-bold text-ink">
+                        {initialAthlete?.fullName ?? 'Runner'}
+                      </p>
+                      <p className="truncate text-[11px] text-ink-muted">
+                        {initialAthlete?.subtitle || initialUserEmail}
+                      </p>
+                    </div>
+                  </a>
+
                   <form action="/api/auth/logout" method="POST">
                     <button
                       type="submit"

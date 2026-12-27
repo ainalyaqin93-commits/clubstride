@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Mountain Trail Runner">
+  <rect width="128" height="128" rx="64" fill="#DCEEE5"/>
+  <circle cx="92" cy="36" r="12" fill="#F4A261"/>
+  <path d="M6 98 L44 42 L68 74 L86 50 L122 98 Z" fill="#2A6F58"/>
+  <path d="M44 42 L55 58 L46 62 L39 55 L34 61 Z" fill="#FFFFFF" opacity="0.9"/>
+  <path d="M86 50 L95 62 L87 65 L80 60 Z" fill="#FFFFFF" opacity="0.85"/>
+  <path d="M0 96 Q36 86 64 94 T128 92 V128 H0 Z" fill="#141517"/>
+  <path d="M26 128 Q48 104 68 102 T102 92" stroke="#E84A27" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+</svg>

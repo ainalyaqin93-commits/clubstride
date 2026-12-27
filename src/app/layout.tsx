@@ -33,6 +33,11 @@ export default async function RootLayout({
 }>) {
   const configured = isSupabaseConfigured();
   let initialUserEmail: string | null = null;
+  let initialAthlete: {
+    fullName: string;
+    avatarUrl: string | null;
+    subtitle: string | null;
+  } | null = null;
 
   if (configured) {
     const supabase = await createClient();
@@ -40,14 +45,45 @@ export default async function RootLayout({
       const {
         data: { user },
       } = await supabase.auth.getUser();
-      initialUserEmail = user?.email ?? null;
+      if (user) {
+        initialUserEmail = user.email ?? null;
+        const [{ data: athleteRow }, { data: firstClub }] = await Promise.all([
+          supabase
+            .from('athletes')
+            .select('full_name, avatar_url, city')
+            .eq('id', user.id)
+            .maybeSingle(),
+          supabase
+            .from('club_members')
+            .select('clubs ( name )')
+            .eq('athlete_id', user.id)
+            .limit(1)
+            .maybeSingle(),
+        ]);
+
+        const clubRel = firstClub?.clubs as unknown as { name?: string } | null;
+        const primaryClub = clubRel?.name ?? null;
+        initialAthlete = {
+          fullName:
+            athleteRow?.full_name ||
+            (user.user_metadata?.full_name as string | undefined) ||
+            user.email?.split('@')[0] ||
+            'Runner',
+          avatarUrl: athleteRow?.avatar_url ?? null,
+          subtitle: primaryClub || athleteRow?.city || user.email || null,
+        };
+      }
     }
   }
 
   return (
     <html lang="en" className={`${inter.variable} ${jakarta.variable}`}>
       <body className="min-h-screen flex flex-col bg-canvas text-ink">
-        <Navbar isConfigured={configured} initialUserEmail={initialUserEmail} />
+        <Navbar
+          isConfigured={configured}
+          initialUserEmail={initialUserEmail}
+          initialAthlete={initialAthlete}
+        />
         {!configured && <SetupBanner />}
         <main className="flex-1">{children}</main>
         <Footer />

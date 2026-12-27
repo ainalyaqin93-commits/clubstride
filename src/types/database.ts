@@ -9,6 +9,17 @@ export interface Athlete {
   avatar_url: string | null;
   bio: string | null;
   city: string | null;
+  location?: string | null;
+  gender?: string | null;
+  weight_kg?: number | null;
+  primary_shoe?: string | null;
+  primary_shoe_km?: number | null;
+  pb_5k?: string | null;
+  pb_10k?: string | null;
+  pb_hm?: string | null;
+  pb_fm?: string | null;
+  leaderboard_display_name?: string | null;
+  use_nickname_on_leaderboard?: boolean;
   intervals_athlete_id: string | null;
   intervals_api_key: string | null;
   last_synced_at: string | null;

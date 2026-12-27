@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Lightning Bolt Stride">
+  <rect width="128" height="128" rx="64" fill="#141517"/>
+  <circle cx="64" cy="64" r="46" fill="#23262B"/>
+  <path d="M72 22 L38 70 H62 L54 106 L90 56 H66 Z" fill="#E84A27"/>
+  <path d="M68 32 L46 65 H64 L59 88 L81 59 H63 Z" fill="#FDE047" opacity="0.35"/>
+</svg>

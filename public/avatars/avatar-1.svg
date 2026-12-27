@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Sunrise Runner">
+  <defs>
+    <linearGradient id="bg1" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FDE2C8"/>
+      <stop offset="65%" stop-color="#F4A261"/>
+      <stop offset="100%" stop-color="#E84A27"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="64" fill="url(#bg1)"/>
+  <circle cx="64" cy="78" r="28" fill="#FFF4E6" opacity="0.85"/>
+  <path d="M0 94 Q32 82 64 90 T128 88 V128 H0 Z" fill="#1F2428"/>
+  <g fill="#141517" transform="translate(38,28)">
+    <circle cx="30" cy="11" r="7"/>
+    <path d="M27 20 L16 33 L8 31 L6 37 L19 41 L25 34 L22 48 L12 61 L17 65 L29 52 L37 64 L43 60 L34 45 L35 33 L44 38 L47 32 L34 22 Z"/>
+  </g>
+</svg>

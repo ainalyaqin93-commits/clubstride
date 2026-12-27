@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Road Loop">
+  <rect width="128" height="128" rx="64" fill="#E8ECEF"/>
+  <path d="M0 100 Q34 86 64 90 T128 84 V128 H0 Z" fill="#8FB39E"/>
+  <path d="M46 128 L58 34 H70 L82 128 Z" fill="#141517"/>
+  <path d="M64 38 V50 M64 62 V78 M64 92 V112" stroke="#F7F7F4" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="64" cy="28" r="10" fill="#E84A27"/>
+  <circle cx="64" cy="28" r="4" fill="#FFFFFF"/>
+</svg>

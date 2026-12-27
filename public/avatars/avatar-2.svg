@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Running Shoe">
+  <rect width="128" height="128" rx="64" fill="#F0F0EC"/>
+  <circle cx="64" cy="64" r="46" fill="#E4E4DE"/>
+  <g transform="translate(18,36)">
+    <path d="M12 40 L20 14 L34 18 C40 28 50 32 62 32 L78 36 C85 38 88 44 86 50 H10 C8 46 9 42 12 40 Z" fill="#E84A27"/>
+    <path d="M8 50 H88 C90 50 90 56 84 58 H12 C6 58 6 52 8 50 Z" fill="#141517"/>
+    <path d="M12 52 H84" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round"/>
+    <path d="M35 22 L44 26 M40 27 L49 31 M47 31 L56 34" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M18 39 L40 43 C54 45 68 44 82 42" stroke="#FFF4E6" stroke-width="2.5" stroke-linecap="round" fill="none"/>
+  </g>
+</svg>

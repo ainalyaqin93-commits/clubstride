@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Night Runner">
+  <rect width="128" height="128" rx="64" fill="#182230"/>
+  <circle cx="90" cy="30" r="10" fill="#FDE68A"/>
+  <circle cx="94" cy="27" r="9" fill="#182230"/>
+  <circle cx="34" cy="28" r="2" fill="#FFFFFF" opacity="0.8"/>
+  <circle cx="52" cy="22" r="1.5" fill="#FFFFFF" opacity="0.6"/>
+  <circle cx="104" cy="52" r="1.8" fill="#FFFFFF" opacity="0.7"/>
+  <polygon points="56,56 122,38 122,82" fill="#FDE047" opacity="0.22"/>
+  <circle cx="48" cy="58" r="11" fill="#F7F7F4"/>
+  <rect x="40" y="51" width="19" height="6" rx="3" fill="#E84A27"/>
+  <circle cx="58" cy="54" r="3" fill="#FEF08A"/>
+  <path d="M28 108 C30 82 40 74 52 74 C66 74 74 84 78 108 Z" fill="#2F3E52"/>
+  <path d="M0 104 H128 V128 H0 Z" fill="#0F1722"/>
+</svg>
