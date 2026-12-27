@@ -16,6 +16,8 @@ import {
   Ruler,
   History,
   Link2,
+  Loader2,
+  Sparkles,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -61,13 +63,27 @@ export function LogActivityClient({
     setUser(serverUser);
   }, [serverUser]);
 
-  // Manual form preview state (form submits directly to POST /api/activities/manual)
+  // Manual form controlled state (auto-filled by AI screenshot reader, submitted to POST /api/activities/manual)
   const [distanceKm, setDistanceKm] = useState('');
   const [movingTime, setMovingTime] = useState('00:45:00');
-  const [activityDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [elevationM, setElevationM] = useState('');
+  const [activityDate, setActivityDate] = useState(() =>
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kuala_Lumpur',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date())
+  );
+  const [runTitle, setRunTitle] = useState('');
   const [proofFileName, setProofFileName] = useState<string | null>(null);
   const [proofFileSize, setProofFileSize] = useState<string | null>(null);
   const [proofPreviewUrl, setProofPreviewUrl] = useState<string | null>(null);
+  const [extracting, setExtracting] = useState(false);
+  const [extractStatus, setExtractStatus] = useState<{
+    type: 'success' | 'warning';
+    text: string;
+  } | null>(null);
 
   useEffect(() => {
     return () => {
@@ -77,17 +93,20 @@ export function LogActivityClient({
     };
   }, [proofPreviewUrl]);
 
-  function handleProofImageChange(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleProofImageChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0] ?? null;
     if (proofPreviewUrl) {
       URL.revokeObjectURL(proofPreviewUrl);
     }
+    setExtractStatus(null);
+
     if (!file) {
       setProofFileName(null);
       setProofFileSize(null);
       setProofPreviewUrl(null);
       return;
     }
+
     setProofFileName(file.name);
     setProofFileSize(
       file.size < 1024 * 1024
@@ -95,6 +114,71 @@ export function LogActivityClient({
         : `${(file.size / (1024 * 1024)).toFixed(1)} MB`
     );
     setProofPreviewUrl(URL.createObjectURL(file));
+
+    // Automatically extract run stats from screenshot using Gemini AI
+    setExtracting(true);
+    try {
+      const fd = new FormData();
+      fd.set('file', file);
+      const res = await fetch('/api/activities/extract-screenshot', {
+        method: 'POST',
+        body: fd,
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        setExtractStatus({
+          type: 'warning',
+          text: data.error || 'Could not read screenshot automatically. You can enter details manually.',
+        });
+        return;
+      }
+
+      const filled: string[] = [];
+      if (typeof data.distance_km === 'number' && data.distance_km > 0) {
+        setDistanceKm(String(data.distance_km));
+        filled.push(`${data.distance_km} km`);
+      }
+      if (typeof data.moving_time_hms === 'string' && data.moving_time_hms) {
+        setMovingTime(data.moving_time_hms);
+        filled.push(data.moving_time_hms);
+      }
+      if (typeof data.elevation_gain_m === 'number' && data.elevation_gain_m >= 0) {
+        setElevationM(String(data.elevation_gain_m));
+      }
+      if (typeof data.run_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.run_date)) {
+        setActivityDate(data.run_date);
+      }
+      if (typeof data.title === 'string' && data.title) {
+        setRunTitle(data.title);
+      }
+
+      if (filled.length === 0) {
+        setExtractStatus({
+          type: 'warning',
+          text:
+            data.notes ||
+            'Could not read distance/time clearly. Please fill them in manually (will stay pending review).',
+        });
+      } else if (data.sanity_warning) {
+        setExtractStatus({
+          type: 'warning',
+          text: `Auto-filled ${filled.join(' · ')}, but flagged: ${data.sanity_warning}`,
+        });
+      } else {
+        setExtractStatus({
+          type: 'success',
+          text: `Auto-filled ${filled.join(' · ')}${data.avg_pace ? ` (${data.avg_pace})` : ''}! Review and tap Save / Submit for instant verification.`,
+        });
+      }
+    } catch {
+      setExtractStatus({
+        type: 'warning',
+        text: 'Could not reach the screenshot reader. You can still enter your run details manually.',
+      });
+    } finally {
+      setExtracting(false);
+    }
   }
 
   // Batch upload state
@@ -294,6 +378,117 @@ export function LogActivityClient({
             </div>
           )}
 
+          {/* Step 1: Screenshot Proof Uploader with Instant AI Auto-Fill */}
+          <div className="space-y-4 rounded-xl border border-border bg-canvas/60 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-muted">
+                <Sparkles className="h-3.5 w-3.5 text-accent" />
+                1. Upload Screenshot to Auto-Fill (or Enter Below)
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="proof-image"
+                className="relative z-10 flex min-h-[108px] w-full cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-border-strong bg-surface px-4 py-5 text-center transition-colors hover:border-ink/40 touch-manipulation"
+              >
+                <input
+                  id="proof-image"
+                  name="proofFile"
+                  type="file"
+                  accept="image/*"
+                  onChange={handleProofImageChange}
+                  className="absolute inset-0 z-20 h-full w-full cursor-pointer opacity-0"
+                />
+                {extracting ? (
+                  <>
+                    <Loader2 className="mb-2 h-6 w-6 animate-spin text-accent" />
+                    <span className="text-sm font-semibold text-ink">Reading screenshot...</span>
+                    <span className="mt-0.5 text-xs text-ink-muted">
+                      Extracting distance, time, date & title with Gemini AI
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <ImageIcon className="mb-2 h-6 w-6 text-accent" />
+                    <span className="text-sm font-semibold text-ink">
+                      {proofFileName ? 'Tap to change screenshot' : 'Tap to upload run screenshot'}
+                    </span>
+                    <span className="mt-0.5 text-xs text-ink-muted">
+                      PNG, JPG, or WebP · Max 10 MB · Auto-fills &amp; verifies
+                    </span>
+                  </>
+                )}
+              </label>
+
+              {proofFileName && proofPreviewUrl && (
+                <div className="mt-3 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={proofPreviewUrl}
+                    alt={`Preview of ${proofFileName}`}
+                    className="h-14 w-14 shrink-0 rounded-lg border border-border object-cover bg-surface"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold text-ink">{proofFileName}</p>
+                    <p className="text-[11px] text-emerald-800">
+                      {extracting
+                        ? 'Reading screenshot...'
+                        : `Ready to save${proofFileSize ? ` · ${proofFileSize}` : ''}`}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {extractStatus && (
+                <div
+                  role={extractStatus.type === 'warning' ? 'alert' : 'status'}
+                  className={`mt-3 flex items-start gap-2 rounded-lg border px-3 py-2 text-xs ${
+                    extractStatus.type === 'success'
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : 'border-amber-200 bg-amber-50 text-amber-900'
+                  }`}
+                >
+                  {extractStatus.type === 'success' ? (
+                    <Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600" />
+                  ) : (
+                    <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600" />
+                  )}
+                  <span>{extractStatus.text}</span>
+                </div>
+              )}
+
+              <p className="mt-2 text-xs text-ink-secondary">
+                Tip: Upload a screenshot from Strava, Garmin, COROS, Zepp, or Nike Run Club and we&apos;ll auto-fill the form for you. Relative dates like &quot;Today&quot; or &quot;Yesterday&quot; work automatically!
+              </p>
+            </div>
+
+            <div className="flex items-center gap-3 text-[11px] font-medium uppercase tracking-wider text-ink-muted">
+              <span className="h-px flex-1 bg-border" />
+              <span>or paste public link</span>
+              <span className="h-px flex-1 bg-border" />
+            </div>
+
+            <div>
+              <label htmlFor="proofUrl" className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-ink">
+                <Link2 className="h-4 w-4 text-ink-muted" />
+                Proof Activity Link (Garmin Connect / Strava / COROS / Zepp){' '}
+                <span className="text-xs text-ink-muted font-normal">(optional)</span>
+              </label>
+              <input
+                id="proofUrl"
+                name="proofUrl"
+                type="url"
+                pattern="https?://.*"
+                placeholder="https://connect.garmin.com/modern/activity/..."
+                className="input-field"
+              />
+              <p className="mt-1.5 text-xs text-ink-secondary">
+                Make sure your activity privacy is set to Everyone / Followers (not Only Me) so club admins can verify it.
+              </p>
+            </div>
+          </div>
+
           <div className="grid gap-5 sm:grid-cols-2">
             <div>
               <label htmlFor="distance" className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-ink">
@@ -344,6 +539,8 @@ export function LogActivityClient({
                 type="number"
                 step="0.5"
                 min="0"
+                value={elevationM}
+                onChange={(e) => setElevationM(e.target.value)}
                 placeholder="85"
                 className="input-field tabular-nums"
               />
@@ -359,7 +556,8 @@ export function LogActivityClient({
                 name="activityDate"
                 type="date"
                 required
-                defaultValue={activityDate}
+                value={activityDate}
+                onChange={(e) => setActivityDate(e.target.value)}
                 className="input-field tabular-nums"
               />
             </div>
@@ -373,99 +571,11 @@ export function LogActivityClient({
               id="runTitle"
               name="title"
               type="text"
+              value={runTitle}
+              onChange={(e) => setRunTitle(e.target.value)}
               placeholder="Morning tempo along the park loop"
               className="input-field"
             />
-          </div>
-
-          <div className="space-y-4 rounded-xl border border-border bg-canvas/60 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                Activity Proof (Provide a Screenshot or Public Link)
-              </p>
-            </div>
-
-            <div>
-              <label htmlFor="proofUrl" className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-ink">
-                <Link2 className="h-4 w-4 text-ink-muted" />
-                Proof Activity Link (Garmin Connect / Strava / COROS / Zepp){' '}
-                <span className="text-xs text-ink-muted font-normal">(optional)</span>
-              </label>
-              <input
-                id="proofUrl"
-                name="proofUrl"
-                type="url"
-                pattern="https?://.*"
-                placeholder="https://connect.garmin.com/modern/activity/..."
-                className="input-field"
-              />
-              <p className="mt-1.5 text-xs text-ink-secondary">
-                Make sure your activity privacy is set to Everyone / Followers (not Only Me) so club admins can verify it.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-3 text-[11px] font-medium uppercase tracking-wider text-ink-muted">
-              <span className="h-px flex-1 bg-border" />
-              <span>or attach screenshot</span>
-              <span className="h-px flex-1 bg-border" />
-            </div>
-
-            <div>
-              <label
-                htmlFor="proof-image"
-                className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-ink"
-              >
-                <ImageIcon className="h-4 w-4 text-ink-muted" />
-                Screenshot / Proof Image{' '}
-                <span className="text-xs text-ink-muted font-normal">(optional)</span>
-              </label>
-
-              <label
-                htmlFor="proof-image"
-                className="relative z-10 flex min-h-[104px] w-full cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-border-strong bg-surface px-4 py-5 text-center transition-colors hover:border-ink/40 touch-manipulation"
-              >
-                <input
-                  id="proof-image"
-                  name="proofFile"
-                  type="file"
-                  accept="image/*"
-                  onChange={handleProofImageChange}
-                  className="absolute inset-0 z-20 h-full w-full cursor-pointer opacity-0"
-                />
-                <ImageIcon className="mb-2 h-6 w-6 text-accent" />
-                <span className="text-sm font-semibold text-ink">
-                  {proofFileName ? 'Tap to change screenshot' : 'Tap to choose screenshot image'}
-                </span>
-                <span className="mt-0.5 text-xs text-ink-muted">
-                  PNG, JPG, or WebP · Max 10 MB
-                </span>
-              </label>
-
-              {proofFileName && proofPreviewUrl && (
-                <div className="mt-3 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={proofPreviewUrl}
-                    alt={`Preview of ${proofFileName}`}
-                    className="h-14 w-14 shrink-0 rounded-lg border border-border object-cover bg-surface"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-semibold text-ink">{proofFileName}</p>
-                    <p className="text-[11px] text-emerald-800">
-                      Ready to upload{proofFileSize ? ` · ${proofFileSize}` : ''}
-                    </p>
-                  </div>
-                </div>
-              )}
-
-              <p className="mt-1.5 text-xs text-ink-secondary">
-                Tip: Make sure your screenshot shows the full date (not &apos;Today&apos; / &apos;Yesterday&apos;), name, distance, time, and pace — or upload a .fit/.gpx file for instant verification.
-              </p>
-
-              <p className="mt-1 text-[11px] text-ink-muted">
-                Note: If an in-app preview pane blocks the device file picker, use the Proof Activity Link field above instead.
-              </p>
-            </div>
           </div>
 
           <div>
@@ -483,8 +593,7 @@ export function LogActivityClient({
 
           <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-xs text-ink-muted">
-              Saved as <code className="font-mono">pending</code> in{' '}
-              <code className="font-mono">activity_cache</code> until approved on{' '}
+              Valid screenshots are automatically marked <span className="font-semibold text-emerald-700">Verified</span>; unreadable entries go to{' '}
               <Link href="/admin/verify" className="underline underline-offset-2 hover:text-ink">
                 /admin/verify
               </Link>
@@ -492,10 +601,11 @@ export function LogActivityClient({
             </p>
             <button
               type="submit"
+              disabled={extracting}
               className="btn-primary inline-flex min-h-[44px] items-center justify-center gap-2 px-6 py-2.5 text-sm cursor-pointer touch-manipulation"
             >
               <PlusCircle className="h-4 w-4" />
-              Submit for Verification
+              Save / Submit
             </button>
           </div>
         </form>

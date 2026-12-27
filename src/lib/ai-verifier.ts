@@ -6,7 +6,6 @@ export interface AiVerificationResult {
   autoVerified: boolean;
   detected_distance_km: number | null;
   detected_duration: string | null;
-  detected_date_is_relative?: boolean;
   reason: string;
   skipped?: boolean;
 }
@@ -117,13 +116,14 @@ export async function verifyActivityScreenshot(params: {
     const ai = new GoogleGenAI({ apiKey });
 
     const prompt = [
-      'You are an activity verification referee for a running club called ClubStride.',
+      'You are a friendly community running club verifier for ClubStride.',
       'Inspect the attached running app/watch screenshot (Garmin, Strava, COROS, Polar, Suunto, Apple Watch, Zepp, Nike Run Club, etc.).',
       `The runner submitted: distance_km = ${submittedDistanceKm.toFixed(2)}, duration = "${submittedDurationHMS}" (HH:MM:SS), date = "${submittedDate}".`,
-      'Extract the detected distance in kilometers (convert from miles if needed: 1 mi = 1.60934 km), detected moving/elapsed duration (as HH:MM:SS if visible), and determine whether the screenshot matches the submission.',
-      'Date check: inspect whether the screenshot displays a full explicit calendar date (e.g., "December 23, 2026" or "23 Dec 2026") OR a relative date label ("Today", "Yesterday", "Hari ini", "Semalam"). Set detected_date_is_relative to true ONLY if a relative date label is used instead of an explicit calendar date.',
-      'Tolerance rules: distance must be within 0.1 km of submitted distance_km, and duration must be within 60 seconds (~1 minute) of submitted duration.',
-      'If the screenshot is blurry, cropped, missing distance or duration, appears manipulated, uses a relative date label, or does not match within tolerance, set matches to false and briefly explain why in reason.',
+      'Extract the detected distance in kilometers (convert from miles if needed: 1 mi = 1.60934 km) and detected moving/elapsed duration (as HH:MM:SS).',
+      'Be friendly and practical: allow minor rounding differences (distance within 0.2 km, duration within 2 minutes).',
+      'Do NOT reject or flag relative dates like "Today", "Yesterday", "Hari ini", or "Semalam".',
+      'Set matches to true whenever you can clearly read valid distance and duration numbers that roughly agree with the submission.',
+      'Only set matches to false if the image is unreadable, missing distance/duration data, or clearly contradicts the submitted numbers.',
       'Return strictly JSON matching the requested schema.',
     ].join('\n');
 
@@ -146,16 +146,9 @@ export async function verifyActivityScreenshot(params: {
             matches: { type: Type.BOOLEAN },
             detected_distance_km: { type: Type.NUMBER, nullable: true },
             detected_duration: { type: Type.STRING, nullable: true },
-            detected_date_is_relative: { type: Type.BOOLEAN },
             reason: { type: Type.STRING },
           },
-          required: [
-            'matches',
-            'detected_distance_km',
-            'detected_duration',
-            'detected_date_is_relative',
-            'reason',
-          ],
+          required: ['matches', 'detected_distance_km', 'detected_duration', 'reason'],
         },
         temperature: 0.1,
       },
@@ -168,7 +161,6 @@ export async function verifyActivityScreenshot(params: {
         autoVerified: false,
         detected_distance_km: null,
         detected_duration: null,
-        detected_date_is_relative: false,
         reason: 'AI returned an empty response — kept pending for manual review.',
       };
     }
@@ -177,7 +169,6 @@ export async function verifyActivityScreenshot(params: {
       matches?: boolean;
       detected_distance_km?: number | null;
       detected_duration?: string | null;
-      detected_date_is_relative?: boolean;
       reason?: string;
     };
 
@@ -188,42 +179,36 @@ export async function verifyActivityScreenshot(params: {
         : null;
     const detectedDurStr = parsed.detected_duration?.trim() || null;
     const detectedDurSeconds = parseFlexibleDurationSeconds(detectedDurStr);
-    const detectedDateIsRelative = Boolean(parsed.detected_date_is_relative);
 
+    const hasValidDetected =
+      detectedDist !== null && detectedDist > 0 && detectedDurSeconds !== null && detectedDurSeconds > 0;
+
+    // Friendly tolerance for minor rounding (0.2 km / 120 seconds)
     const distOk =
-      detectedDist !== null && Math.abs(detectedDist - submittedDistanceKm) <= 0.1;
+      detectedDist !== null && Math.abs(detectedDist - submittedDistanceKm) <= 0.2;
     const durOk =
       detectedDurSeconds !== null &&
-      Math.abs(detectedDurSeconds - submittedMovingSeconds) <= 60;
+      Math.abs(detectedDurSeconds - submittedMovingSeconds) <= 120;
 
-    if (detectedDateIsRelative) {
-      return {
-        matches: false,
-        autoVerified: false,
-        detected_distance_km: detectedDist,
-        detected_duration: detectedDurStr,
-        detected_date_is_relative: true,
-        reason:
-          "Screenshot uses a relative date ('Today' / 'Yesterday'). Please confirm the actual run date or upload a screenshot showing the full calendar date.",
-      };
-    }
-
-    const autoVerified = Boolean(parsed.matches) && distOk && durOk;
+    const autoVerified = hasValidDetected && Boolean(parsed.matches) && distOk && durOk;
 
     let finalReason = (parsed.reason ?? '').trim() || 'Checked by Gemini AI.';
-    if (parsed.matches && (!distOk || !durOk)) {
+    if (!hasValidDetected) {
+      finalReason =
+        'Screenshot is unreadable or missing distance/duration data — kept pending for manual review.';
+    } else if (parsed.matches && (!distOk || !durOk)) {
       const details: string[] = [];
       if (!distOk) {
         details.push(
-          `detected distance (${detectedDist ?? 'unreadable'} km) differs from submitted (${submittedDistanceKm.toFixed(2)} km) by more than 0.1 km`
+          `detected distance (${detectedDist} km) differs from submitted (${submittedDistanceKm.toFixed(2)} km)`
         );
       }
       if (!durOk) {
         details.push(
-          `detected duration (${detectedDurStr ?? 'unreadable'}) differs from submitted (${submittedDurationHMS}) by more than 1 minute`
+          `detected duration (${detectedDurStr}) differs from submitted (${submittedDurationHMS})`
         );
       }
-      finalReason = `Flagged for manual review: ${details.join('; ')}.`;
+      finalReason = `Kept pending for manual review: ${details.join('; ')}.`;
     }
 
     return {
@@ -231,7 +216,6 @@ export async function verifyActivityScreenshot(params: {
       autoVerified,
       detected_distance_km: detectedDist,
       detected_duration: detectedDurStr,
-      detected_date_is_relative: false,
       reason: finalReason,
     };
   } catch (err) {
