@@ -89,6 +89,13 @@ export default async function HomePage() {
                   <Trophy className="h-4 w-4" />
                   View Leaderboards
                 </Link>
+                <Link
+                  href="/clubs"
+                  className="inline-flex items-center gap-2 rounded-[10px] border border-white/30 bg-white/10 px-5 py-2.5 text-sm font-semibold text-white backdrop-blur-sm transition-colors hover:bg-white/20"
+                >
+                  <Users className="h-4 w-4" />
+                  View Clubs
+                </Link>
               </div>
             </div>
           </div>
@@ -208,12 +215,9 @@ export default async function HomePage() {
         {/* Individual Preview */}
         <div className="card-surface overflow-hidden">
           <div className="flex items-center justify-between border-b border-border px-5 py-4">
-            <div>
-              <h2 className="font-display text-base font-bold text-ink">
-                Top Athletes · This Month
-              </h2>
-              <p className="text-xs text-ink-muted">leaderboard_individual_monthly</p>
-            </div>
+            <h2 className="font-display text-base font-bold text-ink">
+              Top Athletes · This Month
+            </h2>
             <Link
               href="/leaderboards"
               className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:text-accent-hover"
@@ -271,12 +275,9 @@ export default async function HomePage() {
         {/* Clubs Preview */}
         <div className="card-surface overflow-hidden">
           <div className="flex items-center justify-between border-b border-border px-5 py-4">
-            <div>
-              <h2 className="font-display text-base font-bold text-ink">
-                Top Clubs · This Month
-              </h2>
-              <p className="text-xs text-ink-muted">leaderboard_clubs_monthly</p>
-            </div>
+            <h2 className="font-display text-base font-bold text-ink">
+              Top Clubs · This Month
+            </h2>
             <Link
               href="/clubs"
               className="inline-flex items-center gap-1 text-xs font-semibold text-accent hover:text-accent-hover"
