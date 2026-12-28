@@ -9,6 +9,7 @@ import {
   ArrowRight,
   Activity,
   Clock,
+  CheckCircle2,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/server';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
@@ -18,7 +19,15 @@ import type { ClubLeaderboardRow, IndividualLeaderboardRow } from '@/types/datab
 
 export const dynamic = 'force-dynamic';
 
-export default async function HomePage() {
+interface HomePageProps {
+  searchParams: Promise<{
+    account_deleted?: string;
+  }>;
+}
+
+export default async function HomePage({ searchParams }: HomePageProps) {
+  const params = await searchParams;
+  const accountDeleted = params.account_deleted === '1';
   const configured = isSupabaseConfigured();
   let topAthletes: IndividualLeaderboardRow[] = [];
   let topClubs: ClubLeaderboardRow[] = [];
@@ -51,6 +60,16 @@ export default async function HomePage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-10">
+      {accountDeleted && (
+        <div
+          role="status"
+          className="flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+        >
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+          <span>Your account and all associated data have been permanently deleted.</span>
+        </div>
+      )}
+
       {/* Editorial Hero */}
       <section className="relative overflow-hidden rounded-2xl border border-border bg-ink text-white">
         <div className="relative min-h-[420px] sm:min-h-[380px] w-full">

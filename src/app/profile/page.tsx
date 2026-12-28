@@ -17,6 +17,7 @@ import { formatDistance } from '@/lib/format';
 import { DEFAULT_AVATARS } from '@/lib/avatars';
 import { SyncStatusBadge } from '@/components/SyncStatusBadge';
 import { ProfileFormClient } from '@/components/ProfileFormClient';
+import { DeleteAccountDangerZone } from '@/components/DeleteAccountDangerZone';
 import type { Athlete } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
@@ -306,6 +307,9 @@ export default async function ProfilePage({ searchParams }: ProfilePageProps) {
 
       {/* Editable Profile, Avatar Picker, PBs, Gear & Privacy Form */}
       <ProfileFormClient athlete={athlete} />
+
+      {/* Danger Zone: Self-Service Account Deletion */}
+      <DeleteAccountDangerZone />
     </div>
   );
 }
