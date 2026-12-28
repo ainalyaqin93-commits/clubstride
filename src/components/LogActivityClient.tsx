@@ -18,6 +18,7 @@ import {
   Link2,
   Loader2,
   Sparkles,
+  RefreshCw,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -32,6 +33,23 @@ import { recordActivityAndUpdateStats } from '@/lib/activity-service';
 import { VerificationBadge } from '@/components/VerificationBadge';
 import { SubmitButton } from '@/components/SubmitButton';
 import type { ActivityCache, ParsedActivity } from '@/types/database';
+
+const MAX_SCREENSHOT_BATCH = 5;
+
+interface ScreenshotBatchItem {
+  id: string;
+  file: File;
+  fileName: string;
+  status: 'queued' | 'reading' | 'ready' | 'error';
+  error?: string;
+  title: string;
+  run_date: string;
+  distance_km: string;
+  moving_time_hms: string;
+  avg_pace: string;
+  elevation_gain_m: string;
+  notes: string;
+}
 
 interface LogActivityClientProps {
   configured: boolean;
@@ -81,8 +99,17 @@ export function LogActivityClient({
   const [proofFileSize, setProofFileSize] = useState<string | null>(null);
   const [proofPreviewUrl, setProofPreviewUrl] = useState<string | null>(null);
   const [extracting, setExtracting] = useState(false);
+  const [extractProgress, setExtractProgress] = useState<string | null>(null);
   const [extractStatus, setExtractStatus] = useState<{
     type: 'success' | 'warning';
+    text: string;
+  } | null>(null);
+
+  // Batch screenshot review state (2 to 5 screenshots, kept in memory only — never uploaded to Storage)
+  const [screenshotBatch, setScreenshotBatch] = useState<ScreenshotBatchItem[]>([]);
+  const [savingBatchRuns, setSavingBatchRuns] = useState(false);
+  const [batchSaveStatus, setBatchSaveStatus] = useState<{
+    type: 'success' | 'warning' | 'error';
     text: string;
   } | null>(null);
 
@@ -94,92 +121,356 @@ export function LogActivityClient({
     };
   }, [proofPreviewUrl]);
 
+  async function callExtractScreenshot(file: File) {
+    const fd = new FormData();
+    fd.set('file', file);
+    const res = await fetch('/api/activities/extract-screenshot', {
+      method: 'POST',
+      body: fd,
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(
+        data.error || 'Could not read screenshot automatically. Please retry or edit manually.'
+      );
+    }
+    return data as {
+      distance_km: number | null;
+      moving_time_hms: string | null;
+      avg_pace: string | null;
+      elevation_gain_m: number | null;
+      run_date: string | null;
+      title: string | null;
+      notes: string;
+      sanity_warning: string | null;
+    };
+  }
+
+  async function processBatchItemsSequentially(items: ScreenshotBatchItem[]) {
+    setExtracting(true);
+    for (let i = 0; i < items.length; i += 1) {
+      const target = items[i];
+      setExtractProgress(`Reading ${i + 1} of ${items.length}...`);
+      setScreenshotBatch((prev) =>
+        prev.map((it) =>
+          it.id === target.id ? { ...it, status: 'reading', error: undefined } : it
+        )
+      );
+
+      try {
+        const data = await callExtractScreenshot(target.file);
+        const hasCore = Boolean(
+          typeof data.distance_km === 'number' &&
+            data.distance_km > 0 &&
+            data.moving_time_hms
+        );
+
+        setScreenshotBatch((prev) =>
+          prev.map((it) =>
+            it.id === target.id
+              ? {
+                  ...it,
+                  status: hasCore ? 'ready' : 'error',
+                  error: hasCore
+                    ? data.sanity_warning ?? undefined
+                    : data.notes || 'Missing distance or duration — please fill in manually or retry.',
+                  title: data.title || target.fileName.replace(/\.[^.]+$/, ''),
+                  run_date:
+                    data.run_date && /^\d{4}-\d{2}-\d{2}$/.test(data.run_date)
+                      ? data.run_date
+                      : it.run_date,
+                  distance_km:
+                    typeof data.distance_km === 'number' && data.distance_km > 0
+                      ? String(data.distance_km)
+                      : '',
+                  moving_time_hms: data.moving_time_hms || '',
+                  avg_pace: data.avg_pace || '',
+                  elevation_gain_m:
+                    typeof data.elevation_gain_m === 'number' && data.elevation_gain_m >= 0
+                      ? String(data.elevation_gain_m)
+                      : '0',
+                  notes: data.notes || '',
+                }
+              : it
+          )
+        );
+      } catch (err) {
+        setScreenshotBatch((prev) =>
+          prev.map((it) =>
+            it.id === target.id
+              ? {
+                  ...it,
+                  status: 'error',
+                  error:
+                    err instanceof Error
+                      ? err.message
+                      : 'Failed to read screenshot — retry or remove.',
+                }
+              : it
+          )
+        );
+      }
+    }
+    setExtractProgress(null);
+    setExtracting(false);
+  }
+
+  async function handleRetryScreenshot(itemId: string) {
+    const target = screenshotBatch.find((it) => it.id === itemId);
+    if (!target || extracting) return;
+    await processBatchItemsSequentially([target]);
+  }
+
+  function updateBatchItem(
+    itemId: string,
+    patch: Partial<
+      Pick<
+        ScreenshotBatchItem,
+        'title' | 'run_date' | 'distance_km' | 'moving_time_hms' | 'avg_pace' | 'elevation_gain_m' | 'error'
+      >
+    >
+  ) {
+    setScreenshotBatch((prev) =>
+      prev.map((it) => {
+        if (it.id !== itemId) return it;
+        const next = { ...it, ...patch };
+        if (next.status === 'error' && (patch.distance_km !== undefined || patch.moving_time_hms !== undefined)) {
+          const d = Number(next.distance_km);
+          const s = parseDurationToSeconds(next.moving_time_hms);
+          if (d > 0 && s) {
+            next.status = 'ready';
+            next.error = undefined;
+          }
+        }
+        return next;
+      })
+    );
+  }
+
+  function removeBatchItem(itemId: string) {
+    setScreenshotBatch((prev) => prev.filter((it) => it.id !== itemId));
+  }
+
+  async function handleSaveAllBatchRuns() {
+    setBatchSaveStatus(null);
+    const validCandidates = screenshotBatch.filter((it) => it.status !== 'reading' && it.status !== 'queued');
+    if (validCandidates.length === 0) return;
+
+    if (!configured || !user) {
+      setBatchSaveStatus({
+        type: 'error',
+        text: 'Please sign in before saving runs.',
+      });
+      return;
+    }
+
+    setSavingBatchRuns(true);
+    try {
+      const res = await fetch('/api/activities/batch-save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          runs: validCandidates.map((it) => ({
+            id: it.id,
+            title: it.title,
+            run_date: it.run_date,
+            distance_km: it.distance_km,
+            moving_time_hms: it.moving_time_hms,
+            elevation_gain_m: it.elevation_gain_m,
+            avg_pace: it.avg_pace,
+            notes: it.notes,
+          })),
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok && !Array.isArray(data.results)) {
+        setBatchSaveStatus({
+          type: 'error',
+          text: data.error || 'Could not save runs. Please try again.',
+        });
+        return;
+      }
+
+      const results = (data.results ?? []) as Array<{
+        id?: string;
+        ok: boolean;
+        error?: string;
+      }>;
+      const savedIds = new Set(results.filter((r) => r.ok && r.id).map((r) => r.id as string));
+      const errorsById = new Map(
+        results.filter((r) => !r.ok && r.id).map((r) => [r.id as string, r.error || 'Failed to save.'])
+      );
+
+      // Discard saved items (and their in-memory File references) immediately; keep only failed items for editing/retry
+      setScreenshotBatch((prev) =>
+        prev
+          .filter((it) => !savedIds.has(it.id))
+          .map((it) =>
+            errorsById.has(it.id)
+              ? { ...it, status: 'error', error: errorsById.get(it.id) }
+              : it
+          )
+      );
+
+      const savedCount = Number(data.savedCount ?? savedIds.size);
+      const failedCount = Number(data.failedCount ?? errorsById.size);
+
+      if (savedCount > 0 && failedCount === 0) {
+        setBatchSaveStatus({
+          type: 'success',
+          text: `Saved ${savedCount} of ${savedCount} run${savedCount === 1 ? '' : 's'}! All screenshots were discarded from memory (0 KB stored).`,
+        });
+      } else if (savedCount > 0 && failedCount > 0) {
+        setBatchSaveStatus({
+          type: 'warning',
+          text: `Saved ${savedCount} run${savedCount === 1 ? '' : 's'}, but ${failedCount} failed — check the remaining card${failedCount === 1 ? '' : 's'} below to edit or retry.`,
+        });
+      } else {
+        setBatchSaveStatus({
+          type: 'error',
+          text: `No runs were saved (${failedCount} failed). Check the highlighted card${failedCount === 1 ? '' : 's'} below.`,
+        });
+      }
+    } catch {
+      setBatchSaveStatus({
+        type: 'error',
+        text: 'Network error while saving batch runs. Please try again.',
+      });
+    } finally {
+      setSavingBatchRuns(false);
+    }
+  }
+
   async function handleProofImageChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0] ?? null;
+    const selectedFiles = Array.from(e.target.files ?? []);
     if (proofPreviewUrl) {
       URL.revokeObjectURL(proofPreviewUrl);
     }
     setExtractStatus(null);
+    setBatchSaveStatus(null);
 
-    if (!file) {
+    if (selectedFiles.length === 0) {
       setProofFileName(null);
       setProofFileSize(null);
       setProofPreviewUrl(null);
       return;
     }
 
-    setProofFileName(file.name);
-    setProofFileSize(
-      file.size < 1024 * 1024
-        ? `${Math.max(1, Math.round(file.size / 1024))} KB`
-        : `${(file.size / (1024 * 1024)).toFixed(1)} MB`
-    );
-    setProofPreviewUrl(URL.createObjectURL(file));
+    // Single-screenshot flow: keep existing effortless auto-fill into the main form
+    if (selectedFiles.length === 1 && screenshotBatch.length === 0) {
+      const file = selectedFiles[0];
+      setProofFileName(file.name);
+      setProofFileSize(
+        file.size < 1024 * 1024
+          ? `${Math.max(1, Math.round(file.size / 1024))} KB`
+          : `${(file.size / (1024 * 1024)).toFixed(1)} MB`
+      );
+      setProofPreviewUrl(URL.createObjectURL(file));
 
-    // Automatically extract run stats from screenshot using Gemini AI
-    setExtracting(true);
-    try {
-      const fd = new FormData();
-      fd.set('file', file);
-      const res = await fetch('/api/activities/extract-screenshot', {
-        method: 'POST',
-        body: fd,
-      });
-      const data = await res.json();
+      setExtracting(true);
+      setExtractProgress('Reading 1 of 1...');
+      try {
+        const data = await callExtractScreenshot(file);
+        const filled: string[] = [];
+        if (typeof data.distance_km === 'number' && data.distance_km > 0) {
+          setDistanceKm(String(data.distance_km));
+          filled.push(`${data.distance_km} km`);
+        }
+        if (typeof data.moving_time_hms === 'string' && data.moving_time_hms) {
+          setMovingTime(data.moving_time_hms);
+          filled.push(data.moving_time_hms);
+        }
+        if (typeof data.elevation_gain_m === 'number' && data.elevation_gain_m >= 0) {
+          setElevationM(String(data.elevation_gain_m));
+        }
+        if (typeof data.run_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.run_date)) {
+          setActivityDate(data.run_date);
+        }
+        if (typeof data.title === 'string' && data.title) {
+          setRunTitle(data.title);
+        }
 
-      if (!res.ok) {
-        setExtractStatus({
-          type: 'warning',
-          text: data.error || 'Could not read screenshot automatically. You can enter details manually.',
-        });
-        return;
-      }
-
-      const filled: string[] = [];
-      if (typeof data.distance_km === 'number' && data.distance_km > 0) {
-        setDistanceKm(String(data.distance_km));
-        filled.push(`${data.distance_km} km`);
-      }
-      if (typeof data.moving_time_hms === 'string' && data.moving_time_hms) {
-        setMovingTime(data.moving_time_hms);
-        filled.push(data.moving_time_hms);
-      }
-      if (typeof data.elevation_gain_m === 'number' && data.elevation_gain_m >= 0) {
-        setElevationM(String(data.elevation_gain_m));
-      }
-      if (typeof data.run_date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(data.run_date)) {
-        setActivityDate(data.run_date);
-      }
-      if (typeof data.title === 'string' && data.title) {
-        setRunTitle(data.title);
-      }
-
-      if (filled.length === 0) {
+        if (filled.length === 0) {
+          setExtractStatus({
+            type: 'warning',
+            text:
+              data.notes ||
+              'Could not read distance/time clearly. Please fill them in manually (will stay pending review).',
+          });
+        } else if (data.sanity_warning) {
+          setExtractStatus({
+            type: 'warning',
+            text: `Auto-filled ${filled.join(' · ')}, but flagged: ${data.sanity_warning}`,
+          });
+        } else {
+          setExtractStatus({
+            type: 'success',
+            text: `Auto-filled ${filled.join(' · ')}${data.avg_pace ? ` (${data.avg_pace})` : ''}! Review and tap Save / Submit for instant verification.`,
+          });
+        }
+      } catch (err) {
         setExtractStatus({
           type: 'warning',
           text:
-            data.notes ||
-            'Could not read distance/time clearly. Please fill them in manually (will stay pending review).',
+            err instanceof Error
+              ? err.message
+              : 'Could not reach the screenshot reader. You can still enter your run details manually.',
         });
-      } else if (data.sanity_warning) {
-        setExtractStatus({
-          type: 'warning',
-          text: `Auto-filled ${filled.join(' · ')}, but flagged: ${data.sanity_warning}`,
-        });
-      } else {
-        setExtractStatus({
-          type: 'success',
-          text: `Auto-filled ${filled.join(' · ')}${data.avg_pace ? ` (${data.avg_pace})` : ''}! Review and tap Save / Submit for instant verification.`,
-        });
+      } finally {
+        setExtractProgress(null);
+        setExtracting(false);
       }
-    } catch {
+      return;
+    }
+
+    // Batch screenshot flow (2–5 images per batch, never stored in Supabase Storage)
+    setProofFileName(null);
+    setProofFileSize(null);
+    setProofPreviewUrl(null);
+
+    const remainingSlots = Math.max(0, MAX_SCREENSHOT_BATCH - screenshotBatch.length);
+    if (remainingSlots === 0) {
       setExtractStatus({
         type: 'warning',
-        text: 'Could not reach the screenshot reader. You can still enter your run details manually.',
+        text: `Batch limit reached (${MAX_SCREENSHOT_BATCH} screenshots max). Save or remove existing cards to add more.`,
       });
-    } finally {
-      setExtracting(false);
+      e.target.value = '';
+      return;
     }
+
+    const capped = selectedFiles.slice(0, remainingSlots);
+    if (selectedFiles.length > remainingSlots) {
+      setExtractStatus({
+        type: 'warning',
+        text: `Capped at ${MAX_SCREENSHOT_BATCH} screenshots per batch to avoid timeouts. Reading the first ${capped.length} images.`,
+      });
+    }
+
+    const todayKL = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kuala_Lumpur',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+
+    const newItems: ScreenshotBatchItem[] = capped.map((file, idx) => ({
+      id: `ss-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      file,
+      fileName: file.name,
+      status: 'queued',
+      title: file.name.replace(/\.[^.]+$/, ''),
+      run_date: todayKL,
+      distance_km: '',
+      moving_time_hms: '',
+      avg_pace: '',
+      elevation_gain_m: '0',
+      notes: '',
+    }));
+
+    setScreenshotBatch((prev) => [...prev, ...newItems]);
+    e.target.value = '';
+    await processBatchItemsSequentially(newItems);
   }
 
   // Batch upload state
@@ -384,8 +675,21 @@ export function LogActivityClient({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-ink-muted">
                 <Sparkles className="h-3.5 w-3.5 text-accent" />
-                1. Upload Screenshot to Auto-Fill (or Enter Below)
+                1. Upload Screenshot{screenshotBatch.length > 0 ? 's' : ''} to Auto-Fill (or Enter Below)
               </p>
+              {screenshotBatch.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScreenshotBatch([]);
+                    setBatchSaveStatus(null);
+                  }}
+                  disabled={extracting || savingBatchRuns}
+                  className="text-xs font-medium text-ink-muted hover:text-red-700 cursor-pointer disabled:opacity-50"
+                >
+                  Clear batch
+                </button>
+              )}
             </div>
 
             <div>
@@ -398,31 +702,38 @@ export function LogActivityClient({
                   name="proofFile"
                   type="file"
                   accept="image/*"
+                  multiple
                   onChange={handleProofImageChange}
                   className="absolute inset-0 z-20 h-full w-full cursor-pointer opacity-0"
                 />
                 {extracting ? (
                   <>
                     <Loader2 className="mb-2 h-6 w-6 animate-spin text-accent" />
-                    <span className="text-sm font-semibold text-ink">Reading screenshot...</span>
+                    <span className="text-sm font-semibold text-ink">
+                      {extractProgress || 'Reading screenshot...'}
+                    </span>
                     <span className="mt-0.5 text-xs text-ink-muted">
-                      Extracting distance, time, date & title with Gemini AI
+                      Extracting distance, time, date &amp; title with Gemini AI
                     </span>
                   </>
                 ) : (
                   <>
                     <ImageIcon className="mb-2 h-6 w-6 text-accent" />
                     <span className="text-sm font-semibold text-ink">
-                      {proofFileName ? 'Tap to change screenshot' : 'Tap to upload run screenshot'}
+                      {screenshotBatch.length > 0
+                        ? `Tap to add more screenshots (${screenshotBatch.length}/${MAX_SCREENSHOT_BATCH})`
+                        : proofFileName
+                          ? 'Tap to change screenshot'
+                          : 'Tap to upload run screenshot(s)'}
                     </span>
                     <span className="mt-0.5 text-xs text-ink-muted">
-                      PNG, JPG, or WebP · Max 10 MB · Auto-fills &amp; verifies
+                      PNG, JPG, or WebP · Up to {MAX_SCREENSHOT_BATCH} screenshots per batch · Auto-fills &amp; verifies
                     </span>
                   </>
                 )}
               </label>
 
-              {proofFileName && proofPreviewUrl && (
+              {screenshotBatch.length === 0 && proofFileName && proofPreviewUrl && (
                 <div className="mt-3 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-2.5">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img
@@ -434,7 +745,7 @@ export function LogActivityClient({
                     <p className="truncate text-xs font-semibold text-ink">{proofFileName}</p>
                     <p className="text-[11px] text-emerald-800">
                       {extracting
-                        ? 'Reading screenshot...'
+                        ? extractProgress || 'Reading screenshot...'
                         : `Ready to save${proofFileSize ? ` · ${proofFileSize}` : ''}`}
                     </p>
                   </div>
@@ -459,156 +770,396 @@ export function LogActivityClient({
                 </div>
               )}
 
+              {batchSaveStatus && (
+                <div
+                  role={batchSaveStatus.type === 'success' ? 'status' : 'alert'}
+                  className={`mt-3 flex items-start gap-2 rounded-lg border px-3 py-2.5 text-xs ${
+                    batchSaveStatus.type === 'success'
+                      ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                      : batchSaveStatus.type === 'warning'
+                        ? 'border-amber-200 bg-amber-50 text-amber-900'
+                        : 'border-red-200 bg-red-50 text-red-800'
+                  }`}
+                >
+                  {batchSaveStatus.type === 'success' ? (
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                  ) : (
+                    <AlertCircle
+                      className={`mt-0.5 h-4 w-4 shrink-0 ${
+                        batchSaveStatus.type === 'warning' ? 'text-amber-600' : 'text-red-600'
+                      }`}
+                    />
+                  )}
+                  <span className="break-words">{batchSaveStatus.text}</span>
+                </div>
+              )}
+
               <p className="mt-2 text-xs text-ink-secondary">
                 Screenshots are read automatically by AI and deleted immediately after verification to keep ClubStride fast and lightweight.
               </p>
             </div>
 
-            <div className="flex items-center gap-3 text-[11px] font-medium uppercase tracking-wider text-ink-muted">
-              <span className="h-px flex-1 bg-border" />
-              <span>or paste public link</span>
-              <span className="h-px flex-1 bg-border" />
-            </div>
+            {screenshotBatch.length === 0 && (
+              <>
+                <div className="flex items-center gap-3 text-[11px] font-medium uppercase tracking-wider text-ink-muted">
+                  <span className="h-px flex-1 bg-border" />
+                  <span>or paste public link</span>
+                  <span className="h-px flex-1 bg-border" />
+                </div>
 
-            <div>
-              <label htmlFor="proofUrl" className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-ink">
-                <Link2 className="h-4 w-4 text-ink-muted" />
-                Proof Activity Link (Garmin Connect / Strava / COROS / Zepp){' '}
-                <span className="text-xs text-ink-muted font-normal">(optional)</span>
-              </label>
-              <input
-                id="proofUrl"
-                name="proofUrl"
-                type="url"
-                pattern="https?://.*"
-                placeholder="https://connect.garmin.com/modern/activity/..."
-                className="input-field"
-              />
-              <p className="mt-1.5 text-xs text-ink-secondary">
-                Make sure your activity privacy is set to Everyone / Followers (not Only Me) so club admins can verify it.
-              </p>
-            </div>
+                <div>
+                  <label htmlFor="proofUrl" className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-ink">
+                    <Link2 className="h-4 w-4 text-ink-muted" />
+                    Proof Activity Link (Garmin Connect / Strava / COROS / Zepp){' '}
+                    <span className="text-xs text-ink-muted font-normal">(optional)</span>
+                  </label>
+                  <input
+                    id="proofUrl"
+                    name="proofUrl"
+                    type="url"
+                    pattern="https?://.*"
+                    placeholder="https://connect.garmin.com/modern/activity/..."
+                    className="input-field"
+                  />
+                  <p className="mt-1.5 text-xs text-ink-secondary">
+                    Make sure your activity privacy is set to Everyone / Followers (not Only Me) so club admins can verify it.
+                  </p>
+                </div>
+              </>
+            )}
           </div>
 
-          <div className="grid gap-5 sm:grid-cols-2">
-            <div>
-              <label htmlFor="distance" className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-ink">
-                <Ruler className="h-4 w-4 text-ink-muted" />
-                Distance (km) <span className="text-accent">*</span>
-              </label>
-              <input
-                id="distance"
-                name="distanceKm"
-                type="number"
-                step="0.01"
-                min="0.1"
-                max="100"
-                required
-                value={distanceKm}
-                onChange={(e) => setDistanceKm(e.target.value)}
-                placeholder="10.00"
-                className="input-field tabular-nums"
-              />
+          {screenshotBatch.length > 0 ? (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-ink">
+                  <FileCheck2 className="h-4 w-4 text-accent" />
+                  Review Extracted Runs ({screenshotBatch.filter((it) => it.status === 'ready').length} of{' '}
+                  {screenshotBatch.length} ready)
+                </h3>
+                <span className="text-xs text-ink-muted">
+                  Edit any field before saving · Images are never stored
+                </span>
+              </div>
+
+              <div className="space-y-3">
+                {screenshotBatch.map((item, idx) => (
+                  <div
+                    key={item.id}
+                    className={`rounded-xl border p-4 space-y-3 transition-colors ${
+                      item.status === 'ready'
+                        ? 'border-emerald-200 bg-surface'
+                        : item.status === 'error'
+                          ? 'border-red-200 bg-red-50/40'
+                          : 'border-border bg-surface'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface-muted text-xs font-bold text-ink tabular-nums">
+                          {idx + 1}
+                        </span>
+                        <span className="truncate text-xs font-semibold text-ink">{item.fileName}</span>
+                        {item.status === 'queued' && (
+                          <span className="inline-flex items-center rounded-full bg-surface-muted px-2 py-0.5 text-[11px] font-medium text-ink-muted">
+                            Queued
+                          </span>
+                        )}
+                        {item.status === 'reading' && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent">
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            Reading...
+                          </span>
+                        )}
+                        {item.status === 'ready' && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                            <CheckCircle2 className="h-3 w-3" />
+                            Ready
+                          </span>
+                        )}
+                        {item.status === 'error' && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-800">
+                            <AlertCircle className="h-3 w-3" />
+                            Failed
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        {item.status === 'error' && (
+                          <button
+                            type="button"
+                            onClick={() => handleRetryScreenshot(item.id)}
+                            disabled={extracting || savingBatchRuns}
+                            className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-border bg-surface px-2.5 py-1 text-xs font-medium text-ink hover:bg-surface-muted cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            Retry
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => removeBatchItem(item.id)}
+                          disabled={item.status === 'reading' || savingBatchRuns}
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-red-50 hover:text-red-700 cursor-pointer disabled:opacity-40"
+                          title="Remove run"
+                          aria-label={`Remove ${item.fileName}`}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {item.error && (
+                      <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
+                        {item.error}
+                      </p>
+                    )}
+
+                    {(item.status === 'ready' || item.status === 'error') && (
+                      <div className="grid gap-3 sm:grid-cols-3">
+                        <div className="sm:col-span-2">
+                          <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                            Title
+                          </label>
+                          <input
+                            type="text"
+                            value={item.title}
+                            onChange={(e) => updateBatchItem(item.id, { title: e.target.value })}
+                            placeholder="Morning run"
+                            className="input-field py-2 text-xs"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                            Run Date
+                          </label>
+                          <input
+                            type="date"
+                            value={item.run_date}
+                            onChange={(e) => updateBatchItem(item.id, { run_date: e.target.value })}
+                            className="input-field py-2 text-xs tabular-nums"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                            Distance (km)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0.1"
+                            max="100"
+                            value={item.distance_km}
+                            onChange={(e) => updateBatchItem(item.id, { distance_km: e.target.value })}
+                            placeholder="10.00"
+                            className="input-field py-2 text-xs tabular-nums"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                            Duration (HH:MM:SS)
+                          </label>
+                          <input
+                            type="text"
+                            value={item.moving_time_hms}
+                            onChange={(e) =>
+                              updateBatchItem(item.id, { moving_time_hms: e.target.value })
+                            }
+                            placeholder="00:48:30"
+                            className="input-field py-2 text-xs tabular-nums"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                            Avg Pace
+                          </label>
+                          <input
+                            type="text"
+                            value={item.avg_pace}
+                            onChange={(e) => updateBatchItem(item.id, { avg_pace: e.target.value })}
+                            placeholder="5:15 /km"
+                            className="input-field py-2 text-xs tabular-nums"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                            Elevation (m)
+                          </label>
+                          <input
+                            type="number"
+                            step="0.5"
+                            min="0"
+                            value={item.elevation_gain_m}
+                            onChange={(e) =>
+                              updateBatchItem(item.id, { elevation_gain_m: e.target.value })
+                            }
+                            placeholder="0"
+                            className="input-field py-2 text-xs tabular-nums"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs text-ink-muted">
+                  Valid runs are saved directly as <span className="font-semibold text-emerald-700">Verified</span> in your running log.
+                </p>
+                <button
+                  type="button"
+                  onClick={handleSaveAllBatchRuns}
+                  disabled={
+                    extracting ||
+                    savingBatchRuns ||
+                    screenshotBatch.filter((it) => it.status === 'ready').length === 0
+                  }
+                  className="btn-primary inline-flex min-h-[44px] items-center justify-center gap-2 px-6 py-2.5 text-sm cursor-pointer touch-manipulation disabled:opacity-60"
+                >
+                  {savingBatchRuns ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Saving runs...
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="h-4 w-4" />
+                      Save All Runs ({screenshotBatch.filter((it) => it.status === 'ready').length})
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
+          ) : (
+            <>
+              <div className="grid gap-5 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="distance" className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-ink">
+                    <Ruler className="h-4 w-4 text-ink-muted" />
+                    Distance (km) <span className="text-accent">*</span>
+                  </label>
+                  <input
+                    id="distance"
+                    name="distanceKm"
+                    type="number"
+                    step="0.01"
+                    min="0.1"
+                    max="100"
+                    required
+                    value={distanceKm}
+                    onChange={(e) => setDistanceKm(e.target.value)}
+                    placeholder="10.00"
+                    className="input-field tabular-nums"
+                  />
+                </div>
 
-            <div>
-              <label htmlFor="movingTime" className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-ink">
-                <Clock className="h-4 w-4 text-ink-muted" />
-                Moving Time (HH:MM:SS) <span className="text-accent">*</span>
-              </label>
-              <input
-                id="movingTime"
-                name="movingTime"
-                type="text"
-                required
-                pattern="\d{1,3}:[0-5]\d:[0-5]\d"
-                value={movingTime}
-                onChange={(e) => setMovingTime(e.target.value)}
-                placeholder="00:48:30"
-                className="input-field tabular-nums"
-              />
-            </div>
+                <div>
+                  <label htmlFor="movingTime" className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-ink">
+                    <Clock className="h-4 w-4 text-ink-muted" />
+                    Moving Time (HH:MM:SS) <span className="text-accent">*</span>
+                  </label>
+                  <input
+                    id="movingTime"
+                    name="movingTime"
+                    type="text"
+                    required
+                    pattern="\d{1,3}:[0-5]\d:[0-5]\d"
+                    value={movingTime}
+                    onChange={(e) => setMovingTime(e.target.value)}
+                    placeholder="00:48:30"
+                    className="input-field tabular-nums"
+                  />
+                </div>
 
-            <div>
-              <label htmlFor="elevation" className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-ink">
-                <Mountain className="h-4 w-4 text-ink-muted" />
-                Elevation Gain (m) <span className="text-xs text-ink-muted font-normal">(optional)</span>
-              </label>
-              <input
-                id="elevation"
-                name="elevationM"
-                type="number"
-                step="0.5"
-                min="0"
-                value={elevationM}
-                onChange={(e) => setElevationM(e.target.value)}
-                placeholder="85"
-                className="input-field tabular-nums"
-              />
-            </div>
+                <div>
+                  <label htmlFor="elevation" className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-ink">
+                    <Mountain className="h-4 w-4 text-ink-muted" />
+                    Elevation Gain (m) <span className="text-xs text-ink-muted font-normal">(optional)</span>
+                  </label>
+                  <input
+                    id="elevation"
+                    name="elevationM"
+                    type="number"
+                    step="0.5"
+                    min="0"
+                    value={elevationM}
+                    onChange={(e) => setElevationM(e.target.value)}
+                    placeholder="85"
+                    className="input-field tabular-nums"
+                  />
+                </div>
 
-            <div>
-              <label htmlFor="activityDate" className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-ink">
-                <Calendar className="h-4 w-4 text-ink-muted" />
-                Activity Date <span className="text-accent">*</span>
-              </label>
-              <input
-                id="activityDate"
-                name="activityDate"
-                type="date"
-                required
-                value={activityDate}
-                onChange={(e) => setActivityDate(e.target.value)}
-                className="input-field tabular-nums"
-              />
-            </div>
-          </div>
+                <div>
+                  <label htmlFor="activityDate" className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-ink">
+                    <Calendar className="h-4 w-4 text-ink-muted" />
+                    Activity Date <span className="text-accent">*</span>
+                  </label>
+                  <input
+                    id="activityDate"
+                    name="activityDate"
+                    type="date"
+                    required
+                    value={activityDate}
+                    onChange={(e) => setActivityDate(e.target.value)}
+                    className="input-field tabular-nums"
+                  />
+                </div>
+              </div>
 
-          <div>
-            <label htmlFor="runTitle" className="mb-1.5 block text-sm font-medium text-ink">
-              Run Title <span className="text-xs text-ink-muted font-normal">(optional)</span>
-            </label>
-            <input
-              id="runTitle"
-              name="title"
-              type="text"
-              value={runTitle}
-              onChange={(e) => setRunTitle(e.target.value)}
-              placeholder="Morning tempo along the park loop"
-              className="input-field"
-            />
-          </div>
+              <div>
+                <label htmlFor="runTitle" className="mb-1.5 block text-sm font-medium text-ink">
+                  Run Title <span className="text-xs text-ink-muted font-normal">(optional)</span>
+                </label>
+                <input
+                  id="runTitle"
+                  name="title"
+                  type="text"
+                  value={runTitle}
+                  onChange={(e) => setRunTitle(e.target.value)}
+                  placeholder="Morning tempo along the park loop"
+                  className="input-field"
+                />
+              </div>
 
-          <div>
-            <label htmlFor="notes" className="mb-1.5 block text-sm font-medium text-ink">
-              Notes <span className="text-xs text-ink-muted font-normal">(optional)</span>
-            </label>
-            <textarea
-              id="notes"
-              name="notes"
-              rows={2}
-              placeholder="Weather, route conditions, or effort notes..."
-              className="input-field resize-none"
-            />
-          </div>
+              <div>
+                <label htmlFor="notes" className="mb-1.5 block text-sm font-medium text-ink">
+                  Notes <span className="text-xs text-ink-muted font-normal">(optional)</span>
+                </label>
+                <textarea
+                  id="notes"
+                  name="notes"
+                  rows={2}
+                  placeholder="Weather, route conditions, or effort notes..."
+                  className="input-field resize-none"
+                />
+              </div>
 
-          <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-xs text-ink-muted">
-              Valid screenshots are automatically marked <span className="font-semibold text-emerald-700">Verified</span>; unreadable entries go to{' '}
-              <Link href="/admin/verify" className="underline underline-offset-2 hover:text-ink">
-                /admin/verify
-              </Link>
-              .
-            </p>
-            <SubmitButton
-              pendingText="Saving..."
-              disabled={extracting}
-              className="btn-primary inline-flex min-h-[44px] items-center justify-center gap-2 px-6 py-2.5 text-sm cursor-pointer touch-manipulation disabled:opacity-60"
-            >
-              <PlusCircle className="h-4 w-4" />
-              Save / Submit
-            </SubmitButton>
-          </div>
+              <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs text-ink-muted">
+                  Valid screenshots are automatically marked <span className="font-semibold text-emerald-700">Verified</span>; unreadable entries go to{' '}
+                  <Link href="/admin/verify" className="underline underline-offset-2 hover:text-ink">
+                    /admin/verify
+                  </Link>
+                  .
+                </p>
+                <SubmitButton
+                  pendingText="Saving..."
+                  disabled={extracting}
+                  className="btn-primary inline-flex min-h-[44px] items-center justify-center gap-2 px-6 py-2.5 text-sm cursor-pointer touch-manipulation disabled:opacity-60"
+                >
+                  <PlusCircle className="h-4 w-4" />
+                  Save / Submit
+                </SubmitButton>
+              </div>
+            </>
+          )}
         </form>
       ) : (
         <div className="card-surface p-6 sm:p-8 space-y-6">
