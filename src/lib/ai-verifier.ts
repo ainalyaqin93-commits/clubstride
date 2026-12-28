@@ -1,4 +1,5 @@
 import { GoogleGenAI, Type } from '@google/genai';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { validateRunSanity } from '@/lib/activity-service';
 
 export interface AiVerificationResult {
@@ -16,6 +17,30 @@ export function isImageProofUrl(url: string | null | undefined): boolean {
     url.includes('/storage/v1/object/public/activity-proofs/') ||
     /\.(png|jpe?g|webp|gif)(\?.*)?$/i.test(url)
   );
+}
+
+const PROOF_BUCKET_MARKER = '/storage/v1/object/public/activity-proofs/';
+
+export function extractStoragePathFromProofUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  const idx = url.indexOf(PROOF_BUCKET_MARKER);
+  if (idx === -1) return null;
+  const rawPath = url.slice(idx + PROOF_BUCKET_MARKER.length).split('?')[0];
+  return rawPath ? decodeURIComponent(rawPath) : null;
+}
+
+export async function deleteProofScreenshotFromStorage(
+  storageClient: SupabaseClient,
+  screenshotUrl: string | null | undefined
+): Promise<boolean> {
+  const path = extractStoragePathFromProofUrl(screenshotUrl);
+  if (!path) return false;
+  const { error } = await storageClient.storage.from('activity-proofs').remove([path]);
+  if (error) {
+    console.error('[ClubStride] Failed to delete proof screenshot:', error.message);
+    return false;
+  }
+  return true;
 }
 
 export function extractProofUrls(entry: {

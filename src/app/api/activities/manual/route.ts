@@ -143,23 +143,55 @@ export async function POST(request: Request) {
     );
   }
 
-  // Upload optional proof screenshot to Supabase Storage `activity-proofs`
-  let uploadedScreenshotUrl: string | null = null;
+  // Read optional proof screenshot into memory FIRST (do not permanently store in Supabase yet!)
   let uploadedScreenshotBuffer: Buffer | null = null;
   let uploadedScreenshotMime = 'image/jpeg';
+  let uploadedScreenshotExt = 'jpg';
 
   if (proofEntry instanceof File && proofEntry.size > 0) {
     if (proofEntry.size > 10 * 1024 * 1024) {
       return redirectWith(request, 'error', 'Proof image must be smaller than 10 MB.');
     }
 
-    const storageClient = createAdminClient() ?? supabase;
     const ext = proofEntry.name.split('.').pop()?.toLowerCase() || 'jpg';
-    const safeExt = /^[a-z0-9]{2,5}$/.test(ext) ? ext : 'jpg';
-    const storagePath = `${user.id}/${Date.now()}.${safeExt}`;
+    uploadedScreenshotExt = /^[a-z0-9]{2,5}$/.test(ext) ? ext : 'jpg';
     const arrayBuffer = await proofEntry.arrayBuffer();
     uploadedScreenshotBuffer = Buffer.from(arrayBuffer);
     uploadedScreenshotMime = proofEntry.type || 'image/jpeg';
+  }
+
+  // Run Gemini AI auto-verification in memory (zero permanent storage if auto-verified!).
+  // If the user only provided a proof_url link (no screenshot), skip AI vision and keep pending.
+  let verificationStatus: 'pending' | 'verified' = 'pending';
+  let verificationNote: string | null = null;
+
+  if (uploadedScreenshotBuffer) {
+    const aiResult = await verifyActivityScreenshot({
+      imageBuffer: uploadedScreenshotBuffer,
+      mimeType: uploadedScreenshotMime,
+      submittedDistanceKm: roundedDistance,
+      submittedMovingSeconds: roundedSeconds,
+      submittedDate: activityDate,
+    });
+
+    if (aiResult.autoVerified) {
+      verificationStatus = 'verified';
+      verificationNote = `AI Verified & proof deleted to save storage: ${aiResult.reason}`;
+    } else {
+      verificationStatus = 'pending';
+      verificationNote = aiResult.reason;
+    }
+  } else if (normalizedProofLink) {
+    verificationNote = 'External proof link provided — pending manual admin verification.';
+  } else {
+    verificationNote = 'No proof screenshot attached — pending manual review.';
+  }
+
+  // ONLY upload screenshot to Supabase Storage if activity remains 'pending' for manual admin review
+  let storedScreenshotUrl: string | null = null;
+  if (verificationStatus === 'pending' && uploadedScreenshotBuffer) {
+    const storageClient = createAdminClient() ?? supabase;
+    const storagePath = `${user.id}/${Date.now()}.${uploadedScreenshotExt}`;
 
     const { error: uploadError } = await storageClient.storage
       .from('activity-proofs')
@@ -179,37 +211,11 @@ export async function POST(request: Request) {
     const { data: publicUrlData } = storageClient.storage
       .from('activity-proofs')
       .getPublicUrl(storagePath);
-    uploadedScreenshotUrl = publicUrlData.publicUrl;
+    storedScreenshotUrl = publicUrlData.publicUrl;
   }
 
-  // Run Gemini AI auto-verification ONLY when a screenshot image is uploaded.
-  // If the user only provided a proof_url link (no screenshot), skip AI vision and keep pending.
-  let verificationStatus: 'pending' | 'verified' = 'pending';
-  let verificationNote: string | null = null;
-
-  if (uploadedScreenshotBuffer) {
-    const aiResult = await verifyActivityScreenshot({
-      imageBuffer: uploadedScreenshotBuffer,
-      mimeType: uploadedScreenshotMime,
-      submittedDistanceKm: roundedDistance,
-      submittedMovingSeconds: roundedSeconds,
-      submittedDate: activityDate,
-    });
-
-    if (aiResult.autoVerified) {
-      verificationStatus = 'verified';
-      verificationNote = `AI Verified: ${aiResult.reason}`;
-    } else {
-      verificationStatus = 'pending';
-      verificationNote = aiResult.reason;
-    }
-  } else if (normalizedProofLink) {
-    verificationNote = 'External proof link provided — pending manual admin verification.';
-  } else {
-    verificationNote = 'No proof screenshot attached — pending manual review.';
-  }
-
-  const finalProofUrl = normalizedProofLink ?? uploadedScreenshotUrl;
+  // For auto-verified entries with no external proof link, proof_url stays null.
+  const finalProofUrl = normalizedProofLink ?? storedScreenshotUrl;
 
   const { error: insertError } = await supabase.from('activity_cache').insert({
     athlete_id: user.id,
@@ -222,8 +228,8 @@ export async function POST(request: Request) {
     proof_url: finalProofUrl,
     external_id: `manual-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     notes:
-      normalizedProofLink && uploadedScreenshotUrl
-        ? [notes, `Proof Screenshot: ${uploadedScreenshotUrl}`].filter(Boolean).join('\n')
+      normalizedProofLink && storedScreenshotUrl
+        ? [notes, `Proof Screenshot: ${storedScreenshotUrl}`].filter(Boolean).join('\n')
         : notes || null,
     verification_status: verificationStatus,
     verification_note: verificationNote,
@@ -256,7 +262,7 @@ export async function POST(request: Request) {
     return redirectWith(
       request,
       'success',
-      `Verified by Gemini AI! Logged ${formatDistance(roundedDistance, 2)} km in ${movingTimeRaw} — now counted in official leaderboards.`
+      `Verified by Gemini AI! Logged ${formatDistance(roundedDistance, 2)} km in ${movingTimeRaw} — screenshot was not stored to save space.`
     );
   }
 

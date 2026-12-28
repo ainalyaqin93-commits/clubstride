@@ -460,7 +460,7 @@ export function LogActivityClient({
               )}
 
               <p className="mt-2 text-xs text-ink-secondary">
-                Tip: Upload a screenshot from Strava, Garmin, COROS, Zepp, or Nike Run Club and we&apos;ll auto-fill the form for you. Relative dates like &quot;Today&quot; or &quot;Yesterday&quot; work automatically!
+                Screenshots are read automatically by AI and deleted immediately after verification to keep ClubStride fast and lightweight.
               </p>
             </div>
 

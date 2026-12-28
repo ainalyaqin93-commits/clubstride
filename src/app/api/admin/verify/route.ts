@@ -3,6 +3,10 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { incrementMonthlyStats } from '@/lib/activity-service';
+import {
+  deleteProofScreenshotFromStorage,
+  extractProofUrls,
+} from '@/lib/ai-verifier';
 import { formatDistance } from '@/lib/format';
 
 function redirectWith(request: Request, type: 'success' | 'error', text: string) {
@@ -76,11 +80,27 @@ export async function POST(request: Request) {
   }
 
   const nextStatus = action === 'approve' ? 'verified' : 'rejected';
+  const { externalProofLink, screenshotUrl, cleanNotes } = extractProofUrls(activity);
+  const deleted = screenshotUrl
+    ? await deleteProofScreenshotFromStorage(admin, screenshotUrl)
+    : false;
+
+  const noteSummary =
+    nextStatus === 'verified'
+      ? deleted
+        ? 'Verified & proof deleted to save storage.'
+        : 'Manually verified by admin.'
+      : deleted
+        ? 'Rejected & proof deleted to save storage.'
+        : 'Rejected by admin.';
 
   const { error: updateError } = await admin
     .from('activity_cache')
     .update({
       verification_status: nextStatus,
+      verification_note: noteSummary,
+      proof_url: externalProofLink,
+      notes: cleanNotes || null,
       reviewed_at: new Date().toISOString(),
     })
     .eq('id', activityId);
@@ -111,13 +131,17 @@ export async function POST(request: Request) {
     return redirectWith(
       request,
       'success',
-      `Approved ${formatDistance(Number(activity.distance_km), 2)} km run — now counted in official leaderboards.`
+      `Approved ${formatDistance(Number(activity.distance_km), 2)} km run${
+        deleted ? ' — proof screenshot deleted to save storage.' : ' — now counted in official leaderboards.'
+      }`
     );
   }
 
   return redirectWith(
     request,
     'success',
-    `Rejected ${formatDistance(Number(activity.distance_km), 2)} km run — excluded from official leaderboards.`
+    `Rejected ${formatDistance(Number(activity.distance_km), 2)} km run${
+      deleted ? ' — proof screenshot deleted to save storage.' : ' — excluded from official leaderboards.'
+    }`
   );
 }

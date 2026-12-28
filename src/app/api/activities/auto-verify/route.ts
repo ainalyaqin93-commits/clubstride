@@ -3,7 +3,11 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { incrementMonthlyStats } from '@/lib/activity-service';
-import { extractProofUrls, verifyScreenshotFromUrl } from '@/lib/ai-verifier';
+import {
+  deleteProofScreenshotFromStorage,
+  extractProofUrls,
+  verifyScreenshotFromUrl,
+} from '@/lib/ai-verifier';
 import { formatDistance } from '@/lib/format';
 
 function isFormRequest(request: Request): boolean {
@@ -123,11 +127,18 @@ export async function POST(request: Request) {
   });
 
   if (aiResult.autoVerified && activity.verification_status === 'pending') {
+    const deleted = await deleteProofScreenshotFromStorage(admin, screenshotUrl);
+    const { externalProofLink, cleanNotes } = extractProofUrls(activity);
+
     const { error: updateErr } = await admin
       .from('activity_cache')
       .update({
         verification_status: 'verified',
-        verification_note: `AI Verified: ${aiResult.reason}`,
+        verification_note: deleted
+          ? `AI Verified & proof deleted to save storage: ${aiResult.reason}`
+          : `AI Verified: ${aiResult.reason}`,
+        proof_url: externalProofLink,
+        notes: cleanNotes || null,
         reviewed_at: new Date().toISOString(),
       })
       .eq('id', activity.id);
@@ -149,8 +160,10 @@ export async function POST(request: Request) {
 
     return respond(request, isForm, 200, {
       ok: true,
-      message: `AI auto-verified ${formatDistance(Number(activity.distance_km), 2)} km run: ${aiResult.reason}`,
-      data: { status: 'verified', aiResult },
+      message: `AI auto-verified ${formatDistance(Number(activity.distance_km), 2)} km run${
+        deleted ? ' (proof screenshot deleted to save storage)' : ''
+      }: ${aiResult.reason}`,
+      data: { status: 'verified', proofDeleted: deleted, aiResult },
     });
   }
 
