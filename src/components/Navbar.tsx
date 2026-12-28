@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { useRef } from 'react';
 import {
   Home,
   Trophy,
@@ -16,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { DEFAULT_AVATARS } from '@/lib/avatars';
+import { SubmitButton } from '@/components/SubmitButton';
 
 const NAV_ITEMS = [
   { href: '/', label: 'Home', icon: Home },
@@ -42,6 +44,7 @@ export function Navbar({
   initialAthlete = null,
 }: NavbarProps) {
   const pathname = usePathname();
+  const mobileMenuRef = useRef<HTMLDetailsElement>(null);
   const isSignedIn = Boolean(initialUserEmail);
   const avatarSrc = initialAthlete?.avatarUrl || DEFAULT_AVATARS[0].src;
 
@@ -49,10 +52,16 @@ export function Navbar({
     item.href === '/profile' ? isSignedIn : true
   );
 
+  function closeMobileMenu() {
+    if (mobileMenuRef.current) {
+      mobileMenuRef.current.removeAttribute('open');
+    }
+  }
+
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-surface/95 backdrop-blur supports-[backdrop-filter]:bg-surface/80">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
-        <a href="/" className="flex items-center gap-2.5 shrink-0">
+        <Link href="/" prefetch={true} className="flex items-center gap-2.5 shrink-0">
           <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-ink text-white font-display font-extrabold text-sm tracking-tight">
             CS
           </span>
@@ -64,9 +73,9 @@ export function Navbar({
               Run Together. Rank Further.
             </span>
           </div>
-        </a>
+        </Link>
 
-        {/* Desktop nav */}
+        {/* Desktop nav with prefetch enabled */}
         <nav className="hidden md:flex items-center gap-1" aria-label="Main navigation">
           {visibleNavItems.map((item) => {
             const isActive =
@@ -76,6 +85,7 @@ export function Navbar({
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={true}
                 className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
                   isActive
                     ? 'bg-surface-muted text-ink'
@@ -93,6 +103,7 @@ export function Navbar({
         <div className="hidden md:flex items-center gap-2.5">
           <Link
             href="/log"
+            prefetch={true}
             className="btn-primary inline-flex items-center gap-1.5 px-3.5 py-2 text-sm"
           >
             <PlusCircle className="h-4 w-4" />
@@ -101,28 +112,29 @@ export function Navbar({
 
           {isSignedIn ? (
             <form action="/api/auth/logout" method="POST">
-              <button
-                type="submit"
-                className="btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-sm cursor-pointer"
+              <SubmitButton
+                pendingText="Signing out..."
+                className="btn-secondary inline-flex items-center gap-1.5 px-3 py-2 text-sm cursor-pointer disabled:opacity-60"
                 title={`Signed in as ${initialUserEmail ?? 'athlete'}`}
               >
                 <LogOut className="h-4 w-4 text-ink-muted" />
                 Sign out
-              </button>
+              </SubmitButton>
             </form>
           ) : (
-            <a
+            <Link
               href="/login"
+              prefetch={true}
               className="btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-sm"
             >
               <LogIn className="h-4 w-4 text-ink-muted" />
               Sign in
-            </a>
+            </Link>
           )}
         </div>
 
-        {/* Native HTML Mobile Menu (works reliably even if client JS is restricted) */}
-        <details className="group md:hidden relative z-50">
+        {/* Native HTML Mobile Menu with prefetched Next.js Links */}
+        <details ref={mobileMenuRef} className="group md:hidden relative z-50">
           <summary
             aria-label="Toggle navigation menu"
             className="nav-summary inline-flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-surface text-ink cursor-pointer touch-manipulation select-none hover:bg-surface-muted"
@@ -138,9 +150,11 @@ export function Navbar({
                   item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
                 const Icon = item.icon;
                 return (
-                  <a
+                  <Link
                     key={item.href}
                     href={item.href}
+                    prefetch={true}
+                    onClick={closeMobileMenu}
                     className={`flex min-h-[44px] items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium touch-manipulation ${
                       isActive
                         ? 'bg-surface-muted text-ink font-semibold'
@@ -149,7 +163,7 @@ export function Navbar({
                   >
                     <Icon className={`h-4 w-4 ${isActive ? 'text-accent' : 'text-ink-muted'}`} />
                     {item.label}
-                  </a>
+                  </Link>
                 );
               })}
             </nav>
@@ -157,8 +171,10 @@ export function Navbar({
             <div className="mt-3 border-t border-border pt-3">
               {isSignedIn ? (
                 <div className="space-y-2.5">
-                  <a
+                  <Link
                     href="/profile"
+                    prefetch={true}
+                    onClick={closeMobileMenu}
                     className="flex items-center gap-3 rounded-xl border border-border bg-canvas px-3 py-2.5 transition-colors hover:border-accent/40 touch-manipulation"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -175,26 +191,28 @@ export function Navbar({
                         {initialAthlete?.subtitle || initialUserEmail}
                       </p>
                     </div>
-                  </a>
+                  </Link>
 
                   <form action="/api/auth/logout" method="POST">
-                    <button
-                      type="submit"
-                      className="btn-secondary flex min-h-[44px] w-full items-center justify-center gap-2 px-3 py-2 text-sm cursor-pointer touch-manipulation"
+                    <SubmitButton
+                      pendingText="Signing out..."
+                      className="btn-secondary flex min-h-[44px] w-full items-center justify-center gap-2 px-3 py-2 text-sm cursor-pointer touch-manipulation disabled:opacity-60"
                     >
                       <LogOut className="h-4 w-4 text-ink-muted" />
                       Sign out
-                    </button>
+                    </SubmitButton>
                   </form>
                 </div>
               ) : (
-                <a
+                <Link
                   href="/login"
+                  prefetch={true}
+                  onClick={closeMobileMenu}
                   className="btn-primary flex min-h-[44px] w-full items-center justify-center gap-2 py-2.5 text-sm touch-manipulation"
                 >
                   <LogIn className="h-4 w-4" />
                   Sign in
-                </a>
+                </Link>
               )}
             </div>
           </div>

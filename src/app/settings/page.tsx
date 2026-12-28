@@ -12,6 +12,7 @@ import {
 import { createClient } from '@/lib/supabase/server';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
 import { SyncStatusBadge } from '@/components/SyncStatusBadge';
+import { SubmitButton } from '@/components/SubmitButton';
 import type { Athlete } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
@@ -207,21 +208,21 @@ SUPABASE_SERVICE_ROLE_KEY=your-service-role-key`}
               <span className="font-medium text-ink-secondary">Settings → Developer Settings</span>.
             </p>
             <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="submit"
-                className="btn-secondary min-h-[42px] px-4 py-2 text-sm cursor-pointer touch-manipulation"
+              <SubmitButton
+                pendingText="Saving..."
+                className="btn-secondary inline-flex min-h-[42px] items-center gap-2 px-4 py-2 text-sm cursor-pointer touch-manipulation disabled:opacity-60"
               >
                 Save Credentials
-              </button>
-              <button
-                type="submit"
+              </SubmitButton>
+              <SubmitButton
+                pendingText="Syncing..."
                 formAction="/api/intervals/sync"
                 formMethod="POST"
-                className="btn-primary inline-flex min-h-[42px] items-center gap-2 px-4 py-2 text-sm cursor-pointer touch-manipulation"
+                className="btn-primary inline-flex min-h-[42px] items-center gap-2 px-4 py-2 text-sm cursor-pointer touch-manipulation disabled:opacity-60"
               >
                 <RefreshCw className="h-4 w-4" />
                 Sync Now
-              </button>
+              </SubmitButton>
             </div>
           </div>
         </form>
@@ -310,12 +311,12 @@ SUPABASE_SERVICE_ROLE_KEY=your-service-role-key`}
           </div>
 
           <div className="flex justify-end">
-            <button
-              type="submit"
-              className="btn-primary min-h-[42px] px-5 py-2 text-sm cursor-pointer touch-manipulation"
+            <SubmitButton
+              pendingText="Saving..."
+              className="btn-primary inline-flex min-h-[42px] items-center gap-2 px-5 py-2 text-sm cursor-pointer touch-manipulation disabled:opacity-60"
             >
               Save Profile
-            </button>
+            </SubmitButton>
           </div>
         </form>
       </section>

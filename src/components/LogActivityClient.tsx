@@ -30,6 +30,7 @@ import {
 import { parseActivityFile } from '@/lib/activity-parser';
 import { recordActivityAndUpdateStats } from '@/lib/activity-service';
 import { VerificationBadge } from '@/components/VerificationBadge';
+import { SubmitButton } from '@/components/SubmitButton';
 import type { ActivityCache, ParsedActivity } from '@/types/database';
 
 interface LogActivityClientProps {
@@ -599,14 +600,14 @@ export function LogActivityClient({
               </Link>
               .
             </p>
-            <button
-              type="submit"
+            <SubmitButton
+              pendingText="Saving..."
               disabled={extracting}
-              className="btn-primary inline-flex min-h-[44px] items-center justify-center gap-2 px-6 py-2.5 text-sm cursor-pointer touch-manipulation"
+              className="btn-primary inline-flex min-h-[44px] items-center justify-center gap-2 px-6 py-2.5 text-sm cursor-pointer touch-manipulation disabled:opacity-60"
             >
               <PlusCircle className="h-4 w-4" />
               Save / Submit
-            </button>
+            </SubmitButton>
           </div>
         </form>
       ) : (

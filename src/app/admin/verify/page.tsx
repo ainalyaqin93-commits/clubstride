@@ -24,6 +24,7 @@ import {
   formatSecondsToHMS,
 } from '@/lib/format';
 import { VerificationBadge } from '@/components/VerificationBadge';
+import { SubmitButton } from '@/components/SubmitButton';
 import type { ActivityCache } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
@@ -305,13 +306,13 @@ export default async function AdminVerifyPage({ searchParams }: VerifyPageProps)
                               </a>
                               <form action="/api/activities/auto-verify" method="POST">
                                 <input type="hidden" name="activityId" value={entry.id} />
-                                <button
-                                  type="submit"
-                                  className="btn-secondary inline-flex min-h-[40px] items-center gap-1.5 px-3.5 py-2 text-xs font-semibold cursor-pointer touch-manipulation"
+                                <SubmitButton
+                                  pendingText="Checking..."
+                                  className="btn-secondary inline-flex min-h-[40px] items-center gap-1.5 px-3.5 py-2 text-xs font-semibold cursor-pointer touch-manipulation disabled:opacity-60"
                                 >
                                   <Sparkles className="h-3.5 w-3.5 text-accent" />
                                   Re-run AI Check
-                                </button>
+                                </SubmitButton>
                               </form>
                             </>
                           )}
@@ -345,25 +346,25 @@ export default async function AdminVerifyPage({ searchParams }: VerifyPageProps)
                     <form action="/api/admin/verify" method="POST">
                       <input type="hidden" name="activityId" value={entry.id} />
                       <input type="hidden" name="action" value="reject" />
-                      <button
-                        type="submit"
-                        className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[10px] border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-800 transition-colors hover:bg-red-100 cursor-pointer touch-manipulation"
+                      <SubmitButton
+                        pendingText="Rejecting..."
+                        className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[10px] border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-800 transition-colors hover:bg-red-100 cursor-pointer touch-manipulation disabled:opacity-60"
                       >
                         <XCircle className="h-4 w-4" />
                         Reject
-                      </button>
+                      </SubmitButton>
                     </form>
 
                     <form action="/api/admin/verify" method="POST">
                       <input type="hidden" name="activityId" value={entry.id} />
                       <input type="hidden" name="action" value="approve" />
-                      <button
-                        type="submit"
-                        className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 cursor-pointer touch-manipulation"
+                      <SubmitButton
+                        pendingText="Approving..."
+                        className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[10px] bg-emerald-600 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-emerald-700 cursor-pointer touch-manipulation disabled:opacity-60"
                       >
                         <CheckCircle2 className="h-4 w-4" />
                         Approve
-                      </button>
+                      </SubmitButton>
                     </form>
                   </div>
                 </div>

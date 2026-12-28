@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/server';
 import { isSupabaseConfigured } from '@/lib/supabase/config';
+import { SubmitButton } from '@/components/SubmitButton';
 import type { Club } from '@/types/database';
 
 export const dynamic = 'force-dynamic';
@@ -45,16 +46,18 @@ export default async function ClubsPage({ searchParams }: ClubsPageProps) {
   if (configured) {
     const supabase = await createClient();
     if (supabase) {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
+      const [
+        {
+          data: { user },
+        },
+        { data: clubRows, error: clubsErr },
+        { data: memberRows, error: membersErr },
+      ] = await Promise.all([
+        supabase.auth.getUser(),
+        supabase.from('clubs').select('*').order('name', { ascending: true }),
+        supabase.from('club_members').select('club_id, athlete_id'),
+      ]);
       userId = user?.id ?? null;
-
-      const [{ data: clubRows, error: clubsErr }, { data: memberRows, error: membersErr }] =
-        await Promise.all([
-          supabase.from('clubs').select('*').order('name', { ascending: true }),
-          supabase.from('club_members').select('club_id, athlete_id'),
-        ]);
 
       if (clubsErr) {
         fetchError = clubsErr.message;
@@ -223,12 +226,12 @@ export default async function ClubsPage({ searchParams }: ClubsPageProps) {
           </div>
 
           <div className="flex justify-end">
-            <button
-              type="submit"
-              className="btn-primary inline-flex min-h-[44px] items-center justify-center px-5 py-2 text-sm cursor-pointer touch-manipulation"
+            <SubmitButton
+              pendingText="Submitting..."
+              className="btn-primary inline-flex min-h-[44px] items-center justify-center gap-2 px-5 py-2 text-sm cursor-pointer touch-manipulation disabled:opacity-60"
             >
               Submit Club Request
-            </button>
+            </SubmitButton>
           </div>
         </form>
       </details>
@@ -359,21 +362,21 @@ export default async function ClubsPage({ searchParams }: ClubsPageProps) {
                       <input type="hidden" name="action" value={isMember ? 'leave' : 'join'} />
                       <input type="hidden" name="redirectTo" value="/clubs" />
                       {isMember ? (
-                        <button
-                          type="submit"
-                          className="btn-secondary inline-flex min-h-[36px] items-center gap-1 px-3 py-1.5 text-xs cursor-pointer touch-manipulation"
+                        <SubmitButton
+                          pendingText="Leaving..."
+                          className="btn-secondary inline-flex min-h-[36px] items-center gap-1 px-3 py-1.5 text-xs cursor-pointer touch-manipulation disabled:opacity-60"
                         >
                           <UserMinus className="h-3.5 w-3.5" />
                           Leave
-                        </button>
+                        </SubmitButton>
                       ) : (
-                        <button
-                          type="submit"
-                          className="btn-primary inline-flex min-h-[36px] items-center gap-1 px-3 py-1.5 text-xs cursor-pointer touch-manipulation"
+                        <SubmitButton
+                          pendingText="Joining..."
+                          className="btn-primary inline-flex min-h-[36px] items-center gap-1 px-3 py-1.5 text-xs cursor-pointer touch-manipulation disabled:opacity-60"
                         >
                           <UserPlus className="h-3.5 w-3.5" />
                           Join
-                        </button>
+                        </SubmitButton>
                       )}
                     </form>
                   </div>

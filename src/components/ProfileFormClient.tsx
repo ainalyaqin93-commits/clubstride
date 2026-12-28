@@ -12,6 +12,7 @@ import {
   MapPin,
 } from 'lucide-react';
 import { DEFAULT_AVATARS } from '@/lib/avatars';
+import { SubmitButton } from '@/components/SubmitButton';
 import type { Athlete } from '@/types/database';
 
 interface ProfileFormClientProps {
@@ -402,13 +403,13 @@ export function ProfileFormClient({ athlete }: ProfileFormClientProps) {
       </section>
 
       <div className="flex justify-end">
-        <button
-          type="submit"
-          className="btn-primary inline-flex min-h-[46px] items-center justify-center gap-2 px-7 py-2.5 text-sm cursor-pointer touch-manipulation"
+        <SubmitButton
+          pendingText="Saving profile..."
+          className="btn-primary inline-flex min-h-[46px] items-center justify-center gap-2 px-7 py-2.5 text-sm cursor-pointer touch-manipulation disabled:opacity-60"
         >
           <Save className="h-4 w-4" />
           Save Profile
-        </button>
+        </SubmitButton>
       </div>
     </form>
   );

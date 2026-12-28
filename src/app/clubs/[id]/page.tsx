@@ -41,30 +41,30 @@ export default async function ClubDetailPage({
   const supabase = await createClient();
   if (!supabase) return notFound();
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  const { data: clubData } = await supabase
-    .from('clubs')
-    .select('*')
-    .eq('id', id)
-    .maybeSingle();
+  const [
+    {
+      data: { user },
+    },
+    { data: clubData },
+    { data: memberRows },
+    { data: yearlyStats },
+  ] = await Promise.all([
+    supabase.auth.getUser(),
+    supabase.from('clubs').select('*').eq('id', id).maybeSingle(),
+    supabase.from('club_members').select('athlete_id, role, joined_at').eq('club_id', id),
+    supabase.from('leaderboard_individual_yearly').select('*'),
+  ]);
 
   if (!clubData) {
     notFound();
   }
 
   const club = clubData as Club;
-
-  const [{ data: memberRows }, { data: yearlyStats }, { data: userMemberships }] =
-    await Promise.all([
-      supabase.from('club_members').select('athlete_id, role, joined_at').eq('club_id', id),
-      supabase.from('leaderboard_individual_yearly').select('*'),
-      user
-        ? supabase.from('club_members').select('club_id').eq('athlete_id', user.id)
-        : Promise.resolve({ data: [] }),
-    ]);
+  const userMemberships = user
+    ? (
+        await supabase.from('club_members').select('club_id').eq('athlete_id', user.id)
+      ).data ?? []
+    : [];
 
   const statsByAthlete = new Map<string, IndividualLeaderboardRow>();
   for (const row of (yearlyStats ?? []) as IndividualLeaderboardRow[]) {
