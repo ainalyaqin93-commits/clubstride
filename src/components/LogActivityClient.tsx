@@ -639,8 +639,12 @@ export function LogActivityClient({
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-4">
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-lg font-bold text-ink">Quick Manual Entry</h2>
-                <VerificationBadge status="pending" />
+                <h2 className="font-display text-lg font-bold text-ink">Run Entry &amp; Auto-Fill</h2>
+                {!extracting && extractStatus && (
+                  <VerificationBadge
+                    status={extractStatus.type === 'success' ? 'verified' : 'pending'}
+                  />
+                )}
               </div>
               <p className="text-xs text-ink-muted">
                 Pace limits: 2:30/km to 20:00/km · Max 100 km per run · Duplicate entries rejected.
