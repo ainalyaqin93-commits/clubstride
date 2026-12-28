@@ -19,6 +19,8 @@ import {
   Loader2,
   Sparkles,
   RefreshCw,
+  X,
+  ZoomIn,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import {
@@ -112,6 +114,16 @@ export function LogActivityClient({
     type: 'success' | 'warning' | 'error';
     text: string;
   } | null>(null);
+  const [showRefModal, setShowRefModal] = useState(false);
+
+  useEffect(() => {
+    if (!showRefModal) return;
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === 'Escape') setShowRefModal(false);
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showRefModal]);
 
   useEffect(() => {
     return () => {
@@ -694,6 +706,42 @@ export function LogActivityClient({
                   Clear batch
                 </button>
               )}
+            </div>
+
+            {/* Strava Reference Screenshot Card */}
+            <div className="rounded-xl border border-border bg-surface-muted/60 p-4 text-center space-y-3">
+              <div className="space-y-0.5">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-muted">
+                  Reference Example / Contoh Rujukan
+                </p>
+                <h3 className="text-sm font-semibold text-ink">
+                  Strava Reference Screenshot (Accepted)
+                </h3>
+              </div>
+
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onClick={() => setShowRefModal(true)}
+                  aria-label="Tap to view Strava reference screenshot full size"
+                  className="group relative inline-block w-full max-w-[260px] overflow-hidden rounded-xl border border-border bg-surface shadow-sm transition-transform hover:scale-[1.01] focus:outline-none focus:ring-2 focus:ring-accent cursor-pointer touch-manipulation"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/images/strava-example.jpg"
+                    alt="Accepted Strava screenshot example showing athlete name, distance, moving time, and elevation gain"
+                    className="block h-auto w-full object-contain"
+                  />
+                  <span className="absolute right-2 bottom-2 inline-flex items-center gap-1 rounded-full bg-ink/75 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm transition-opacity group-hover:bg-ink/90">
+                    <ZoomIn className="h-3 w-3" />
+                    Tap to enlarge
+                  </span>
+                </button>
+              </div>
+
+              <p className="text-xs text-ink-secondary">
+                Must clearly show: athlete name, distance, moving time, and elevation gain.
+              </p>
             </div>
 
             <div>
@@ -1361,6 +1409,51 @@ export function LogActivityClient({
             </div>
           </div>
         </section>
+      )}
+
+      {showRefModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Strava Reference Screenshot"
+          onClick={() => setShowRefModal(false)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-surface shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-border px-4 py-3">
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-ink-muted">
+                  Reference Example / Contoh Rujukan
+                </p>
+                <h3 className="text-sm font-semibold text-ink">
+                  Strava Reference Screenshot (Accepted)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowRefModal(false)}
+                aria-label="Close reference screenshot preview"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-muted hover:text-ink cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="overflow-auto bg-canvas p-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/strava-example.jpg"
+                alt="Full-size Strava reference screenshot example"
+                className="mx-auto block h-auto w-full rounded-xl border border-border object-contain"
+              />
+            </div>
+            <div className="border-t border-border px-4 py-2.5 text-center text-xs text-ink-secondary">
+              Must clearly show: athlete name, distance, moving time, and elevation gain.
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
