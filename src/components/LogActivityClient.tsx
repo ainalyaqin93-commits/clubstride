@@ -659,7 +659,7 @@ export function LogActivityClient({
                 )}
               </div>
               <p className="text-xs text-ink-muted">
-                Pace limits: 2:30/km to 20:00/km · Max 100 km per run · Duplicate entries rejected.
+                Pace limits: 2:30/km to 27:00/km · Max 100 km per run · Duplicate entries rejected.
               </p>
             </div>
             <div className="rounded-lg bg-surface-muted px-3 py-1.5 text-right">

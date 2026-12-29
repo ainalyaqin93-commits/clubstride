@@ -36,11 +36,11 @@ export function validateRunSanity(
     const secs = Math.round(secondsPerKm % 60);
     return `Pace (${mins}:${String(secs).padStart(2, '0')} /km) is faster than the allowed limit of 2:30 /km. Please check your distance and moving time.`;
   }
-  // Slower than 20:00 /km (1200 sec/km)
-  if (secondsPerKm > 1200) {
+  // Slower than 27:00 /km (1620 sec/km)
+  if (secondsPerKm > 1620) {
     const mins = Math.floor(secondsPerKm / 60);
     const secs = Math.round(secondsPerKm % 60);
-    return `Pace (${mins}:${String(secs).padStart(2, '0')} /km) is slower than the allowed limit of 20:00 /km. Please check your distance and moving time.`;
+    return `Pace (${mins}:${String(secs).padStart(2, '0')} /km) is slower than the allowed limit of 27:00 /km. Please check your distance and moving time.`;
   }
 
   return null;
